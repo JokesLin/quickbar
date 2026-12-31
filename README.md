@@ -113,6 +113,11 @@ quickbar/
 - [ ] 支持自定义快捷键组合与自定义按钮动作
 - [ ] 支持 Homebrew Cask 一键安装
 
+## 同作者原生 macOS 工具
+
+- **[micloud-finder](https://github.com/JokesLin/micloud-finder)** — 小米云盘 macOS 原生 Finder File Provider 挂载扩展（按需下载、分段流式读取、空间管理、自动续期，零 Xcode 编译）。
+- **[apple-music-folder-sync](https://github.com/JokesLin/apple-music-folder-sync)** — 本地/网盘文件夹自动同步为 macOS Apple Music 歌单并补全高清封面。
+
 ## License
 
 [MIT](./LICENSE)
