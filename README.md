@@ -38,7 +38,7 @@
 
 - **划选松手自动浮出**：拖选或双击/三击选中文本，鼠标旁即时弹出毛玻璃工具条；内置非文本控件过滤与应用黑名单防误触，也支持 `Option + D` 全局快捷键呼出。
 - **双模式 AI 后端 + 亚秒级翻译**：
-  - **翻译**：内置零依赖必应在线翻译脚本，亚秒级返回；卡片底部可一键切换 **「AI精译」**。
+  - **翻译**：纯 Swift 原生 `URLSession` 必应翻译（HTTP/2 长连接复用 + 900 字自动分段，无需启动 Python 子进程），亚秒级返回；卡片底部可一键切换 **「AI精译」**。
   - **OpenAI 兼容 HTTP API**：原生 `URLSession` SSE 流式输出，内置 **DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama** 一键预设，支持一键 **「测试连接」**，API Key 自动存入 macOS 系统钥匙串（旧明文配置无感迁移）。
   - **豆包 CLI（可选免配 Key）**：保留对本机 `doubao` CLI 原生二进制流式调用的支持，可按需切换模型与思考强度并自动回收闲置内存。
 - **完整本地历史管理**：自动记录每次翻译、总结、解释结果（`~/.config/quickbar/history.json`），支持关键词搜索、按类型筛选、查看原文与结果、一键复制、单条删除、导出 Markdown 与清空。
@@ -46,8 +46,8 @@
 
 ## 环境要求
 
-- macOS 13.0+（Apple Silicon / Intel 均可）
-- 系统自带 `swiftc`（Xcode Command Line Tools）与 `python3`
+- macOS 13.0+（Apple Silicon / Intel Universal 2 通用支持）
+- 运行预编译包**零外部依赖**（纯原生 Swift，不依赖 Python 或 Electron）；仅从源码编译时需要 `swiftc`（Xcode Command Line Tools）
 - AI 后端二选一（未配置时「必应翻译」依然开箱即用）：
   - **方式 A（推荐）**：任意 OpenAI 兼容 API（DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama 等）
   - **方式 B**：本机安装并登录 [豆包 CLI](https://www.doubao.com/)

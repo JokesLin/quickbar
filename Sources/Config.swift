@@ -268,9 +268,20 @@ struct QuickBarConfig: Codable {
 
     static let launchAgentLabel = "com.local.quickbar"
 
+    static func hasInstalledDoubaoCLI() -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let candidates = [
+            "\(home)/Library/Application Support/doubao_cli/app/current/doubao",
+            "\(home)/.local/bin/doubao",
+            "/opt/homebrew/bin/doubao",
+        ]
+        return candidates.contains { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+
     static func load() -> QuickBarConfig {
         guard let data = try? Data(contentsOf: configURL) else {
             var cfg = QuickBarConfig.defaultConfig
+            cfg.aiProvider = hasInstalledDoubaoCLI() ? .doubaoCLI : .openaiAPI
             if let kcKey = KeychainStore.read() {
                 cfg.openaiAPIKey = kcKey
                 KeychainStore.markSynced(kcKey)

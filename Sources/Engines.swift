@@ -119,6 +119,211 @@ enum OpenAISSEParser {
     }
 }
 
+enum BingTranslateHelper {
+    struct TokenInfo: Sendable, Equatable {
+        let key: String
+        let token: String
+        let ig: String
+        let iid: String
+        let fetchedAt: Date
+    }
+
+    static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
+    static func chooseTarget(for text: String) -> String {
+        let cjk = text.unicodeScalars.filter { (0x4E00...0x9FFF).contains($0.value) }.count
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }.count
+        if cjk > 0 && cjk * 3 >= max(letters, 1) {
+            return "en"
+        }
+        return "zh-Hans"
+    }
+
+    static func splitChunks(_ text: String, maxChars: Int = 900) -> [String] {
+        guard text.count > maxChars else { return [text] }
+        var chunks: [String] = []
+        var current = ""
+
+        func flush() {
+            if !current.isEmpty {
+                chunks.append(current)
+                current = ""
+            }
+        }
+
+        let paragraphs = text.components(separatedBy: "\n")
+        for (idx, para) in paragraphs.enumerated() {
+            let piece = (idx < paragraphs.count - 1) ? (para + "\n") : para
+            if current.count + piece.count <= maxChars {
+                current += piece
+                continue
+            }
+            flush()
+            if piece.count <= maxChars {
+                current = piece
+                continue
+            }
+            // Split long paragraph along sentence punctuation boundaries
+            let terminators: Set<Character> = ["。", "！", "？", ".", "!", "?", ";", "；"]
+            var seg = ""
+            for ch in piece {
+                seg.append(ch)
+                if terminators.contains(ch) || seg.count >= maxChars {
+                    if current.count + seg.count <= maxChars {
+                        current += seg
+                    } else if seg.count <= maxChars {
+                        flush()
+                        current = seg
+                    } else {
+                        flush()
+                        chunks.append(seg)
+                    }
+                    seg = ""
+                }
+            }
+            if !seg.isEmpty {
+                if current.count + seg.count <= maxChars {
+                    current += seg
+                } else {
+                    flush()
+                    current = seg
+                }
+            }
+        }
+        flush()
+        return chunks.filter { !$0.isEmpty }
+    }
+
+    static func parseToken(from html: String, now: Date = Date()) -> TokenInfo? {
+        let ns = html as NSString
+        let range = NSRange(location: 0, length: ns.length)
+
+        guard let tokRe = try? NSRegularExpression(pattern: #"\[(\d{10,})\s*,\s*"([A-Za-z0-9_-]{16,})"\s*,\s*3600000\]"#),
+              let tokMatch = tokRe.firstMatch(in: html, range: range),
+              tokMatch.numberOfRanges >= 3,
+              let igRe = try? NSRegularExpression(pattern: #"IG:"([^"]+)""#),
+              let igMatch = igRe.firstMatch(in: html, range: range),
+              igMatch.numberOfRanges >= 2
+        else {
+            return nil
+        }
+
+        let key = ns.substring(with: tokMatch.range(at: 1))
+        let token = ns.substring(with: tokMatch.range(at: 2))
+        let ig = ns.substring(with: igMatch.range(at: 1))
+
+        var iid = "translator.5023"
+        for pat in [#"IID:"([^"]+)""#, #"data-iid="([^"]+)""#] {
+            if let re = try? NSRegularExpression(pattern: pat),
+               let m = re.firstMatch(in: html, range: range),
+               m.numberOfRanges >= 2
+            {
+                iid = ns.substring(with: m.range(at: 1))
+                break
+            }
+        }
+        return TokenInfo(key: key, token: token, ig: ig, iid: iid, fetchedAt: now)
+    }
+
+    static func formEncode(_ pairs: [(String, String)]) -> Data {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        let body = pairs.map { k, v in
+            let ek = k.addingPercentEncoding(withAllowedCharacters: allowed) ?? k
+            let ev = v.addingPercentEncoding(withAllowedCharacters: allowed) ?? v
+            return "\(ek)=\(ev)"
+        }.joined(separator: "&")
+        return Data(body.utf8)
+    }
+}
+
+actor NativeBingTranslator {
+    static let shared = NativeBingTranslator()
+
+    private let session: URLSession
+    private var cachedToken: BingTranslateHelper.TokenInfo?
+
+    init() {
+        let cfg = URLSessionConfiguration.default
+        cfg.timeoutIntervalForRequest = 12
+        cfg.timeoutIntervalForResource = 25
+        cfg.httpAdditionalHeaders = [
+            "User-Agent": BingTranslateHelper.userAgent,
+            "Accept-Language": "zh-CN,zh;q=0.9",
+        ]
+        self.session = URLSession(configuration: cfg)
+    }
+
+    private struct BingError: LocalizedError {
+        let message: String
+        var errorDescription: String? { message }
+    }
+
+    func translate(_ text: String) async throws -> String {
+        let target = BingTranslateHelper.chooseTarget(for: text)
+        if let tok = cachedToken, Date().timeIntervalSince(tok.fetchedAt) < 2400 {
+            do {
+                return try await translateWithToken(text, to: target, token: tok)
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                cachedToken = nil
+            }
+        }
+        let fresh = try await fetchFreshToken()
+        cachedToken = fresh
+        return try await translateWithToken(text, to: target, token: fresh)
+    }
+
+    private func fetchFreshToken() async throws -> BingTranslateHelper.TokenInfo {
+        guard let url = URL(string: "https://cn.bing.com/translator") else {
+            throw BingError(message: "无效的必应翻译地址")
+        }
+        let (data, _) = try await session.data(from: url)
+        let html = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        guard let tok = BingTranslateHelper.parseToken(from: html) else {
+            throw BingError(message: "必应翻译页面结构变化或触发风控，无法解析令牌")
+        }
+        return tok
+    }
+
+    private func translateWithToken(_ text: String, to target: String, token: BingTranslateHelper.TokenInfo) async throws -> String {
+        let chunks = BingTranslateHelper.splitChunks(text)
+        var results: [String] = []
+        for chunk in chunks {
+            try Task.checkCancellation()
+            guard let url = URL(string: "https://cn.bing.com/ttranslatev3?isVertical=1&&IG=\(token.ig)&IID=\(token.iid)") else {
+                throw BingError(message: "无效的必应翻译接口")
+            }
+            var req = URLRequest(url: url)
+            req.httpMethod = "POST"
+            req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.setValue("https://cn.bing.com/translator", forHTTPHeaderField: "Referer")
+            req.httpBody = BingTranslateHelper.formEncode([
+                ("fromLang", "auto-detect"),
+                ("text", chunk),
+                ("to", target),
+                ("token", token.token),
+                ("key", token.key),
+                ("tryFetchingGenderDebiasedTranslations", "true"),
+            ])
+            let (data, response) = try await session.data(for: req)
+            if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+                throw BingError(message: "必应返回 HTTP \(http.statusCode)")
+            }
+            guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]],
+                  let first = arr.first,
+                  let translations = first["translations"] as? [[String: Any]],
+                  let outText = translations.first?["text"] as? String
+            else {
+                throw BingError(message: "必应返回异常译文格式")
+            }
+            results.append(outText)
+        }
+        return results.joined()
+    }
+}
+
 @MainActor
 final class ActionRunner {
     private var currentProcess: Process?
@@ -204,10 +409,16 @@ final class ActionRunner {
                     taskID: taskID,
                     callbacks: callbacks
                 )
-            } else {
+            } else if pref == .apple {
                 runTranslatorScript(
                     text: text,
-                    enginePref: pref,
+                    enginePref: .apple,
+                    taskID: taskID,
+                    callbacks: callbacks
+                )
+            } else {
+                runNativeBingTranslate(
+                    text: text,
                     taskID: taskID,
                     callbacks: callbacks
                 )
@@ -260,6 +471,43 @@ final class ActionRunner {
             return "请将以下中文准确、自然地翻译成地道英文，直接输出译文，不要寒暄或解释：\n\n\(text)"
         }
         return "请将以下外文准确、自然地翻译成流畅简体中文（如遇学术术语请采用规范中文译法），直接输出译文，不要寒暄或解释：\n\n\(text)"
+    }
+
+    private func runNativeBingTranslate(
+        text: String,
+        taskID: UUID,
+        callbacks: EngineCallbacks
+    ) {
+        callbacks.onStart("必应翻译")
+        let startedAt = Date()
+        currentAsyncTask = Task {
+            do {
+                let translated = try await NativeBingTranslator.shared.translate(text)
+                let elapsed = Date().timeIntervalSince(startedAt)
+                await MainActor.run {
+                    guard self.currentTaskID == taskID else { return }
+                    self.currentAsyncTask = nil
+                    callbacks.onReplace(translated)
+                    callbacks.onComplete(translated, "必应翻译", elapsed)
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                let nsErr = error as NSError
+                if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                    return
+                }
+                await MainActor.run {
+                    guard self.currentTaskID == taskID else { return }
+                    self.currentAsyncTask = nil
+                    if Self.hasAppleOfflineTranslator {
+                        self.runTranslatorScript(text: text, enginePref: .apple, taskID: taskID, callbacks: callbacks)
+                    } else {
+                        callbacks.onError("必应翻译不可用：\(error.localizedDescription)")
+                    }
+                }
+            }
+        }
     }
 
     private func runTranslatorScript(

@@ -346,6 +346,7 @@ final class QuickBarPanelController {
     var onRetry: (() -> Void)?
     var onSwitchTranslateEngine: ((TranslateEnginePref) -> Void)?
     var onDismissed: (() -> Void)?
+    var onVisibilityChanged: ((Bool) -> Void)?
 
     private(set) var mode: Mode = .hidden
     private var activeAction: QuickAction = .translate
@@ -667,6 +668,7 @@ final class QuickBarPanelController {
         anchorPoint = screenPoint
         mode = .toolbar
         isStreaming = false
+        onVisibilityChanged?(true)
 
         visualEffect.layer?.cornerRadius = 12
         refreshDynamicColors()
@@ -696,6 +698,7 @@ final class QuickBarPanelController {
         rawResultText = ""
         lastWasError = false
         isStreaming = true
+        onVisibilityChanged?(true)
 
         updateTabHighlight()
         altEngineBtn.setTitle(translateEngine == .cli ? "必应快译" : "AI精译")
@@ -798,6 +801,7 @@ final class QuickBarPanelController {
         stopLoadingTimer()
         mode = .hidden
         isStreaming = false
+        onVisibilityChanged?(false)
         onDismissed?()
         NSAnimationContext.runAnimationGroup({ ctx in
             ctx.duration = 0.12

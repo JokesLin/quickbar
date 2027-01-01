@@ -78,7 +78,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        if openSettingsOnLaunch {
+        if openSettingsOnLaunch || !TextCapture.hasAccessibilityPermission() {
             settingsController.show(config: config)
         }
     }
@@ -133,6 +133,9 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
         }
         panelController.onDismissed = { [weak self] in
             self?.runner.cancelCurrent()
+        }
+        panelController.onVisibilityChanged = { [weak self] visible in
+            self?.setActivePanelMonitors(visible: visible)
         }
 
         settingsController.onConfigChanged = { [weak self] newCfg in
@@ -261,30 +264,17 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        globalRightMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                let loc = NSEvent.mouseLocation
-                if !self.panelController.containsScreenPoint(loc) {
-                    self.panelController.hide()
-                }
-            }
-        }
-
-        globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                if self.panelController.mode == .toolbar {
-                    self.panelController.hide()
-                }
-            }
-        }
-
         globalKeyMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let keyCode = event.keyCode
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            Task { @MainActor in
-                self?.handleKeyEvent(keyCode: keyCode, modifiers: mods)
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let isHotkey = (keyCode == UInt16(kVK_ANSI_D) && mods == .option)
+                let isEsc = (keyCode == UInt16(kVK_Escape))
+                if !isHotkey && !isEsc && self.panelController.mode == .hidden {
+                    return
+                }
+                self.handleKeyEvent(keyCode: keyCode, modifiers: mods)
             }
         }
 
@@ -294,6 +284,42 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
                 return nil
             }
             return event
+        }
+    }
+
+    /// 仅在悬浮工具条或结果卡片可见时注册滚轮和右键监听，闲置阅读时 0 唤醒
+    private func setActivePanelMonitors(visible: Bool) {
+        if visible {
+            if globalRightMouseMonitor == nil {
+                globalRightMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: .rightMouseDown) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        let loc = NSEvent.mouseLocation
+                        if !self.panelController.containsScreenPoint(loc) {
+                            self.panelController.hide()
+                        }
+                    }
+                }
+            }
+            if globalScrollMonitor == nil {
+                globalScrollMonitor = NSEvent.addGlobalMonitorForEvents(matching: .scrollWheel) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if self.panelController.mode == .toolbar {
+                            self.panelController.hide()
+                        }
+                    }
+                }
+            }
+        } else {
+            if let m = globalRightMouseMonitor {
+                NSEvent.removeMonitor(m)
+                globalRightMouseMonitor = nil
+            }
+            if let m = globalScrollMonitor {
+                NSEvent.removeMonitor(m)
+                globalScrollMonitor = nil
+            }
         }
     }
 

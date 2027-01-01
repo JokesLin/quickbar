@@ -38,7 +38,7 @@
 
 - **Pop-up on Text Selection** — Triggered on drag-select or double/triple-click, with non-text control filtering, per-app exclusion list, and `Option + D` global hotkey.
 - **OpenAI-Compatible Streaming API + Fast Translation**:
-  - **Fast Translation**: Built-in zero-dependency Bing translation script with one-click **AI Refine** toggle on the result card.
+  - **Fast Translation**: Pure Swift native `URLSession` Bing translation (HTTP/2 keep-alive + automatic 900-char chunking, zero Python subprocess spawn) with one-click **AI Refine** toggle on the result card.
   - **OpenAI-Compatible HTTP API**: Native `URLSession` SSE streaming with one-click presets for **DeepSeek, OpenAI, OpenRouter, Volcengine Ark, and local Ollama**, built-in **Test Connection**, and automatic macOS Keychain storage for your API key.
   - **Optional Local CLI Backend**: Also supports local `doubao` CLI streaming with automatic idle memory recycling.
 - **Local History Manager** — Saves results locally (`~/.config/quickbar/history.json`) with instant search, action filtering, one-click copy, and Markdown export.

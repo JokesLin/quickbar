@@ -21,6 +21,7 @@ enum QuickBarCoreTests {
         testConfigOpenAIRoundTripAndExclusions()
         testOpenAIURLNormalization()
         testOpenAISSEParser()
+        testBingTranslateHelper()
         testHistoryItemFormatting()
         testMarkdownFormatterCodeBlocks()
 
@@ -135,6 +136,29 @@ enum QuickBarCoreTests {
             "Bad Gateway",
             "Falls back to plain text error"
         )
+    }
+
+    private static func testBingTranslateHelper() {
+        checkEqual(BingTranslateHelper.chooseTarget(for: "这是一段中文测试文本"), "en", "Chinese targets en")
+        checkEqual(BingTranslateHelper.chooseTarget(for: "Empirical evidence across regions."), "zh-Hans", "English targets zh-Hans")
+
+        let longText = String(repeating: "第一句用于测试分段。", count: 40) + "\n" + String(repeating: "Second sentence. ", count: 40)
+        let chunks = BingTranslateHelper.splitChunks(longText, maxChars: 200)
+        check(chunks.count > 2, "Splits long text into multiple chunks")
+        for ch in chunks {
+            check(ch.count <= 200, "Each Bing chunk respects maxChars")
+        }
+
+        let sampleHTML = #"var params_AbusePreventionHelper = [1735689600000,"AbCdEfGhIjKlMnOpQrSt1234",3600000]; IG:"ABC123DEF", IID:"translator.5028""#
+        let parsed = BingTranslateHelper.parseToken(from: sampleHTML)
+        check(parsed != nil, "Parses valid Bing token HTML")
+        checkEqual(parsed?.key, "1735689600000", "Parses Bing key")
+        checkEqual(parsed?.ig, "ABC123DEF", "Parses Bing IG")
+        checkEqual(parsed?.iid, "translator.5028", "Parses Bing IID")
+        check(BingTranslateHelper.parseToken(from: "<html>captcha</html>") == nil, "Returns nil on malformed Bing HTML")
+
+        let encoded = String(data: BingTranslateHelper.formEncode([("text", "a+b&c=1")]), encoding: .utf8)
+        checkEqual(encoded, "text=a%2Bb%26c%3D1", "Form-encodes reserved characters properly")
     }
 
     private static func testHistoryItemFormatting() {
