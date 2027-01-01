@@ -358,6 +358,9 @@ final class QuickBarPanelController {
     private var loadingTimer: Timer?
     private var loadingStep = 0
     private var loadingStatusPrefix = ""
+    private var pendingRenderWork: DispatchWorkItem?
+    private var hasPendingDeltaRender = false
+    private var renderGeneration: UInt64 = 0
     private var copyResetWork: DispatchWorkItem?
 
     private var panel: NonActivatingPanel!
@@ -718,6 +721,7 @@ final class QuickBarPanelController {
     }
 
     func showToolbar(near screenPoint: NSPoint) {
+        cancelPendingRender()
         stopLoadingTimer()
         anchorPoint = screenPoint
         mode = .toolbar
@@ -747,6 +751,7 @@ final class QuickBarPanelController {
     }
 
     func showResultLoading(action: QuickAction, translateEngine: TranslateEnginePref, engineLabel: String) {
+        cancelPendingRender()
         mode = .result
         activeAction = action
         activeTranslateEngine = translateEngine
@@ -801,18 +806,55 @@ final class QuickBarPanelController {
         statusLabel.stringValue = "\(trimmed)…"
     }
 
-    func appendDelta(_ chunk: String) {
-        guard mode == .result else { return }
-        stopLoadingTimer()
-        rawResultText += chunk
-        lastWasError = false
-        copyBtn.isButtonEnabled = !rawResultText.isEmpty
+    private func cancelPendingRender() {
+        renderGeneration &+= 1
+        pendingRenderWork?.cancel()
+        pendingRenderWork = nil
+        hasPendingDeltaRender = false
+    }
+
+    private func flushDeltaRenderIfNeeded() {
+        pendingRenderWork?.cancel()
+        pendingRenderWork = nil
+        guard hasPendingDeltaRender, mode == .result else { return }
+        hasPendingDeltaRender = false
         renderResultText(rawResultText, isError: false, autoScrollToEnd: true)
         adjustCardHeightToFit()
     }
 
+    func appendDelta(_ chunk: String) {
+        guard mode == .result else { return }
+        stopLoadingTimer()
+        let wasEmpty = rawResultText.isEmpty
+        rawResultText += chunk
+        lastWasError = false
+        copyBtn.isButtonEnabled = !rawResultText.isEmpty
+
+        if wasEmpty {
+            hasPendingDeltaRender = false
+            pendingRenderWork?.cancel()
+            pendingRenderWork = nil
+            renderResultText(rawResultText, isError: false, autoScrollToEnd: true)
+            adjustCardHeightToFit()
+            return
+        }
+
+        hasPendingDeltaRender = true
+        guard pendingRenderWork == nil else { return }
+        let gen = renderGeneration
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor in
+                guard let self, self.renderGeneration == gen else { return }
+                self.flushDeltaRenderIfNeeded()
+            }
+        }
+        pendingRenderWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.033, execute: work)
+    }
+
     func replaceResult(_ fullText: String) {
         guard mode == .result else { return }
+        cancelPendingRender()
         stopLoadingTimer()
         rawResultText = fullText
         lastWasError = false
@@ -823,6 +865,7 @@ final class QuickBarPanelController {
 
     func markCompleted(engineLabel: String, elapsed: TimeInterval) {
         guard mode == .result else { return }
+        flushDeltaRenderIfNeeded()
         stopLoadingTimer()
         isStreaming = false
         copyBtn.isButtonEnabled = !rawResultText.isEmpty
@@ -834,6 +877,7 @@ final class QuickBarPanelController {
 
     func markError(_ message: String) {
         guard mode == .result else { return }
+        cancelPendingRender()
         stopLoadingTimer()
         isStreaming = false
         rawResultText = message
@@ -847,6 +891,7 @@ final class QuickBarPanelController {
 
     func markStopped() {
         guard mode == .result else { return }
+        flushDeltaRenderIfNeeded()
         stopLoadingTimer()
         isStreaming = false
         copyBtn.isButtonEnabled = !rawResultText.isEmpty
@@ -856,6 +901,7 @@ final class QuickBarPanelController {
 
     func hide() {
         guard mode != .hidden else { return }
+        cancelPendingRender()
         stopLoadingTimer()
         mode = .hidden
         isStreaming = false
