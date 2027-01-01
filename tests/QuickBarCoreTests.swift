@@ -22,6 +22,7 @@ enum QuickBarCoreTests {
         testOpenAIURLNormalization()
         testOpenAISSEParser()
         testHistoryItemFormatting()
+        testMarkdownFormatterCodeBlocks()
 
         if failures.isEmpty {
             print("All QuickBarCoreTests passed ✓")
@@ -144,5 +145,22 @@ enum QuickBarCoreTests {
         check(!item.shortSourcePreview.contains("\n"), "shortSourcePreview flattens newlines")
         check(item.shortSourcePreview.hasSuffix("…"), "shortSourcePreview truncates long text")
         checkEqual(item.shortSourcePreview.count, 45, "shortSourcePreview keeps 44 chars + ellipsis")
+        check(!item.formattedTime.isEmpty, "formattedTime returns formatted date")
+    }
+
+    private static func testMarkdownFormatterCodeBlocks() {
+        let md = """
+        ### 标题
+        - **粗体** 和 `inline`
+        ```swift
+        let x = 1
+        ```
+        """
+        let rendered = MarkdownFormatter.render(md)
+        let plain = rendered.string
+        check(plain.contains("标题"), "Heading text kept")
+        check(plain.contains("• 粗体"), "Bullet and bold rendered")
+        check(plain.contains("let x = 1"), "Code block body kept")
+        check(!plain.contains("```"), "Markdown code fences stripped from output")
     }
 }

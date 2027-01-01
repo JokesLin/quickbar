@@ -629,6 +629,59 @@ final class ActionRunner {
         }
     }
 
+    static func testOpenAIConnection(config: QuickBarConfig) async -> Result<TimeInterval, Error> {
+        struct ConnError: LocalizedError {
+            let message: String
+            var errorDescription: String? { message }
+        }
+        guard let url = OpenAISSEParser.chatCompletionsURL(baseURL: config.openaiBaseURL) else {
+            return .failure(ConnError(message: "Base URL 格式无效"))
+        }
+        let model = config.openaiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else {
+            return .failure(ConnError(message: "请先填写模型名称"))
+        }
+        let apiKey = config.openaiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isLocalhost = (url.host == "127.0.0.1" || url.host == "localhost" || url.host == "::1")
+        if apiKey.isEmpty && !isLocalhost {
+            return .failure(ConnError(message: "请先填写 API Key"))
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 15
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if !apiKey.isEmpty {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+        let payload: [String: Any] = [
+            "model": model,
+            "stream": false,
+            "max_tokens": 1,
+            "messages": [["role": "user", "content": "hi"]],
+        ]
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+            return .failure(ConnError(message: "请求序列化失败"))
+        }
+        request.httpBody = bodyData
+
+        let startedAt = Date()
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                return .failure(ConnError(message: "无效的 HTTP 响应"))
+            }
+            if (200...299).contains(http.statusCode) {
+                return .success(Date().timeIntervalSince(startedAt))
+            }
+            let bodyStr = String(data: data, encoding: .utf8) ?? ""
+            let detail = OpenAISSEParser.extractErrorMessage(from: bodyStr) ?? "HTTP \(http.statusCode)"
+            return .failure(ConnError(message: "HTTP \(http.statusCode)：\(detail)"))
+        } catch {
+            return .failure(ConnError(message: error.localizedDescription))
+        }
+    }
+
     static func recycleDoubaoServiceNow() {
         let bin = nativeDoubaoBinaryPath
         guard FileManager.default.isExecutableFile(atPath: bin) else { return }

@@ -5,34 +5,58 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 APP_PATH="${QUICKBAR_APP_PATH:-/Applications/QuickBar.app}"
 INSTALL_AGENT=0
 RELAUNCH=0
+UNIVERSAL=0
 
 for arg in "$@"; do
   case "$arg" in
     --install-agent) INSTALL_AGENT=1 ;;
     --relaunch) RELAUNCH=1 ;;
+    --universal) UNIVERSAL=1 ;;
     -h|--help)
-      echo "用法: $0 [--install-agent] [--relaunch]"
+      echo "用法: $0 [--universal] [--install-agent] [--relaunch]"
       exit 0
       ;;
   esac
 done
 
-echo "==> 编译 QuickBar (Swift 原生二进制)..."
+SWIFT_SOURCES=(
+  "$ROOT_DIR/Sources/Config.swift"
+  "$ROOT_DIR/Sources/HistoryStore.swift"
+  "$ROOT_DIR/Sources/TextCapture.swift"
+  "$ROOT_DIR/Sources/Engines.swift"
+  "$ROOT_DIR/Sources/FloatingPanel.swift"
+  "$ROOT_DIR/Sources/SettingsWindow.swift"
+  "$ROOT_DIR/Sources/AppMain.swift"
+)
+
+SWIFT_FRAMEWORKS=(
+  -framework AppKit
+  -framework ApplicationServices
+  -framework Carbon
+  -framework QuartzCore
+)
+
 mkdir -p "$APP_PATH/Contents/MacOS" "$APP_PATH/Contents/Resources"
 
-swiftc -O -parse-as-library \
-  -framework AppKit \
-  -framework ApplicationServices \
-  -framework Carbon \
-  -framework QuartzCore \
-  "$ROOT_DIR/Sources/Config.swift" \
-  "$ROOT_DIR/Sources/HistoryStore.swift" \
-  "$ROOT_DIR/Sources/TextCapture.swift" \
-  "$ROOT_DIR/Sources/Engines.swift" \
-  "$ROOT_DIR/Sources/FloatingPanel.swift" \
-  "$ROOT_DIR/Sources/SettingsWindow.swift" \
-  "$ROOT_DIR/Sources/AppMain.swift" \
-  -o "$APP_PATH/Contents/MacOS/QuickBar"
+if [ "$UNIVERSAL" -eq 1 ]; then
+  echo "==> 编译 QuickBar (Universal 2: arm64 + x86_64)..."
+  TMP_BIN_DIR="$(mktemp -d)"
+  trap 'rm -rf "$TMP_BIN_DIR"' EXIT
+  swiftc -O -parse-as-library -target arm64-apple-macosx13.0 \
+    "${SWIFT_FRAMEWORKS[@]}" "${SWIFT_SOURCES[@]}" \
+    -o "$TMP_BIN_DIR/QuickBar-arm64"
+  swiftc -O -parse-as-library -target x86_64-apple-macosx13.0 \
+    "${SWIFT_FRAMEWORKS[@]}" "${SWIFT_SOURCES[@]}" \
+    -o "$TMP_BIN_DIR/QuickBar-x86_64"
+  lipo -create -output "$APP_PATH/Contents/MacOS/QuickBar" \
+    "$TMP_BIN_DIR/QuickBar-arm64" \
+    "$TMP_BIN_DIR/QuickBar-x86_64"
+else
+  echo "==> 编译 QuickBar (Swift 原生二进制)..."
+  swiftc -O -parse-as-library \
+    "${SWIFT_FRAMEWORKS[@]}" "${SWIFT_SOURCES[@]}" \
+    -o "$APP_PATH/Contents/MacOS/QuickBar"
+fi
 
 cp "$ROOT_DIR/Resources/Info.plist" "$APP_PATH/Contents/Info.plist"
 cp "$ROOT_DIR/Resources/AppIcon.icns" "$APP_PATH/Contents/Resources/AppIcon.icns"

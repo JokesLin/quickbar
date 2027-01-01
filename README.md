@@ -39,7 +39,7 @@
 - **划选松手自动浮出**：拖选或双击/三击选中文本，鼠标旁即时弹出毛玻璃工具条；内置非文本控件过滤与应用黑名单防误触，也支持 `Option + D` 全局快捷键呼出。
 - **双模式 AI 后端 + 亚秒级翻译**：
   - **翻译**：内置零依赖必应在线翻译脚本，亚秒级返回；卡片底部可一键切换 **「AI精译」**。
-  - **OpenAI 兼容 HTTP API（v1.2.0 新增）**：原生 `URLSession` SSE 流式输出，内置 **DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama** 一键预设，也可直连自定义接口或本机代理（如 [workbuddy-to-dsh](https://github.com/JokesLin/workbuddy-to-dsh)），配置文件自动设为 `0600` 权限保护 API Key。
+  - **OpenAI 兼容 HTTP API**：原生 `URLSession` SSE 流式输出，内置 **DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama** 一键预设，支持一键 **「测试连接」**，API Key 自动存入 macOS 系统钥匙串（旧明文配置无感迁移）。
   - **豆包 CLI（可选免配 Key）**：保留对本机 `doubao` CLI 原生二进制流式调用的支持，可按需切换模型与思考强度并自动回收闲置内存。
 - **完整本地历史管理**：自动记录每次翻译、总结、解释结果（`~/.config/quickbar/history.json`），支持关键词搜索、按类型筛选、查看原文与结果、一键复制、单条删除、导出 Markdown 与清空。
 - **随时可找回入口**：支持顶部菜单栏快捷图标（一键打开设置/历史或暂停划词），即使关闭菜单栏图标，仍可在「访达 → 应用程序」或聚焦搜索打开 `QuickBar` 唤出设置窗口。
@@ -54,7 +54,7 @@
 
 ## 快速安装
 
-### 方式一：下载预编译包（推荐，Apple Silicon）
+### 方式一：下载预编译包（推荐，Universal 2 通用包：Apple Silicon / Intel）
 
 前往 [Releases](https://github.com/JokesLin/quickbar/releases) 下载最新的 `QuickBar-v*.zip`，解压后将 `QuickBar.app` 拖入 `/Applications/`。
 

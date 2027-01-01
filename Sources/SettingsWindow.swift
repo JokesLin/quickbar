@@ -44,6 +44,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
     private var openaiBaseURLField: NSTextField!
     private var openaiAPIKeyField: NSSecureTextField!
     private var openaiModelField: NSTextField!
+    private var testConnBtn: NSButton!
     private var summarizeTextView: NSTextView!
     private var explainTextView: NSTextView!
     private var excludedAppsField: NSTextField!
@@ -415,7 +416,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         addFieldRow("API Key：", field: openaiAPIKeyField, placeholder: "sk-...（本机 Ollama 等无鉴权接口可留空）", at: 34)
 
         openaiModelField = NSTextField(frame: .zero)
-        addFieldRow("模型名称：", field: openaiModelField, placeholder: "deepseek-chat / gpt-4o-mini / qwen2.5:7b", at: 2)
+        let modelLbl = NSTextField(labelWithString: "模型名称：")
+        modelLbl.font = NSFont.systemFont(ofSize: 12.5)
+        modelLbl.alignment = .right
+        modelLbl.frame = NSRect(x: 20, y: 5, width: 118, height: 18)
+        openaiGroupView.addSubview(modelLbl)
+        openaiModelField.frame = NSRect(x: 146, y: 2, width: w - 278, height: 24)
+        openaiModelField.font = NSFont.systemFont(ofSize: 12.5)
+        openaiModelField.placeholderString = "deepseek-chat / gpt-4o-mini / qwen2.5:7b"
+        openaiModelField.target = self
+        openaiModelField.action = #selector(handleManualSave)
+        openaiGroupView.addSubview(openaiModelField)
+
+        testConnBtn = NSButton(title: "测试连接", target: self, action: #selector(handleTestOpenAIConnection))
+        testConnBtn.bezelStyle = .rounded
+        testConnBtn.frame = NSRect(x: w - 122, y: 1, width: 98, height: 26)
+        openaiGroupView.addSubview(testConnBtn)
 
         view.addSubview(doubaoGroupView)
         view.addSubview(openaiGroupView)
@@ -919,6 +935,27 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
             openaiModelField.stringValue = preset.model
         }
         applyAndSave(showHint: true)
+    }
+
+    @objc private func handleTestOpenAIConnection() {
+        applyAndSave(showHint: false)
+        let currentCfg = config
+        testConnBtn.isEnabled = false
+        testConnBtn.title = "测试中…"
+        footerStatusLabel.stringValue = "正在测试 OpenAI 兼容接口连通性…"
+
+        Task { @MainActor in
+            let res = await ActionRunner.testOpenAIConnection(config: currentCfg)
+            self.testConnBtn.isEnabled = true
+            self.testConnBtn.title = "测试连接"
+            switch res {
+            case .success(let elapsed):
+                let ms = Int((elapsed * 1000).rounded())
+                self.footerStatusLabel.stringValue = "连接成功 ✓（\(ms)ms · \(currentCfg.activeAIEngineDisplayName)）"
+            case .failure(let err):
+                self.footerStatusLabel.stringValue = "连接失败：\(err.localizedDescription)"
+            }
+        }
     }
 
     private func updateProviderVisibility() {

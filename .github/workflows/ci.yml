@@ -24,16 +24,20 @@ jobs:
           swiftc -O -parse-as-library \
             -framework AppKit \
             -framework Foundation \
+            -framework QuartzCore \
             Sources/Config.swift \
             Sources/HistoryStore.swift \
             Sources/Engines.swift \
+            Sources/FloatingPanel.swift \
             tests/QuickBarCoreTests.swift \
             -o build/QuickBarCoreTests
           ./build/QuickBarCoreTests
 
-      - name: Build QuickBar.app and verify signature
+      - name: Build Universal 2 QuickBar.app and verify signature
         run: |
           chmod +x scripts/*.sh
-          QUICKBAR_APP_PATH="$PWD/build/QuickBar.app" bash scripts/build.sh
+          QUICKBAR_APP_PATH="$PWD/build/QuickBar.app" bash scripts/build.sh --universal
+          lipo -info "$PWD/build/QuickBar.app/Contents/MacOS/QuickBar" | grep -q "arm64"
+          lipo -info "$PWD/build/QuickBar.app/Contents/MacOS/QuickBar" | grep -q "x86_64"
           codesign --verify --deep --strict "$PWD/build/QuickBar.app"
           plutil -lint "$PWD/build/QuickBar.app/Contents/Info.plist"

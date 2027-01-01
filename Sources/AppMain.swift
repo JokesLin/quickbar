@@ -29,6 +29,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
     private var pendingCaptureWork: DispatchWorkItem?
     private var statusItem: NSStatusItem?
     private var toggleAutoPopupMenuItem: NSMenuItem?
+    private var recycleCLIMenuItem: NSMenuItem?
     private var sigTermSource: DispatchSourceSignal?
     private var sigIntSource: DispatchSourceSignal?
 
@@ -198,6 +199,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
                 let recycleItem = NSMenuItem(title: "回收豆包 CLI 内存", action: #selector(menuRecycleCLI), keyEquivalent: "")
                 recycleItem.target = self
                 menu.addItem(recycleItem)
+                recycleCLIMenuItem = recycleItem
 
                 let quitItem = NSMenuItem(title: "退出 QuickBar", action: #selector(menuQuit), keyEquivalent: "q")
                 quitItem.target = self
@@ -207,11 +209,13 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
                 statusItem = item
             }
             toggleAutoPopupMenuItem?.state = config.autoPopupOnSelection ? .on : .off
+            recycleCLIMenuItem?.isHidden = (config.aiProvider != .doubaoCLI)
         } else {
             if let existing = statusItem {
                 NSStatusBar.system.removeStatusItem(existing)
                 statusItem = nil
                 toggleAutoPopupMenuItem = nil
+                recycleCLIMenuItem = nil
             }
         }
     }

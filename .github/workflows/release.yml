@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.2.0)'
+        description: 'Release tag (e.g. v1.3.0)'
         required: true
         type: string
 
@@ -30,7 +30,6 @@ jobs:
             TAG="${GITHUB_REF_NAME}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
-          echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
 
       - name: Run test suite
         run: |
@@ -39,20 +38,22 @@ jobs:
           swiftc -O -parse-as-library \
             -framework AppKit \
             -framework Foundation \
+            -framework QuartzCore \
             Sources/Config.swift \
             Sources/HistoryStore.swift \
             Sources/Engines.swift \
+            Sources/FloatingPanel.swift \
             tests/QuickBarCoreTests.swift \
             -o build/QuickBarCoreTests
           ./build/QuickBarCoreTests
 
-      - name: Build and package QuickBar.app
+      - name: Build and package Universal 2 QuickBar.app
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          ARCH="${{ steps.meta.outputs.arch }}"
-          QUICKBAR_APP_PATH="$PWD/build/QuickBar.app" bash scripts/build.sh
+          QUICKBAR_APP_PATH="$PWD/build/QuickBar.app" bash scripts/build.sh --universal
+          lipo -info "$PWD/build/QuickBar.app/Contents/MacOS/QuickBar"
           codesign --verify --deep --strict "$PWD/build/QuickBar.app"
-          ZIP="QuickBar-${TAG}-macOS-${ARCH}.zip"
+          ZIP="QuickBar-${TAG}-macOS-universal.zip"
           ditto -c -k --sequesterRsrc --keepParent "$PWD/build/QuickBar.app" "$ZIP"
           shasum -a 256 "$ZIP" > SHA256SUMS.txt
           cat SHA256SUMS.txt

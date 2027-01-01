@@ -203,17 +203,44 @@ enum MarkdownFormatter {
         paragraph.lineSpacing = 4.5
         paragraph.paragraphSpacing = 6
 
+        let codeParagraph = NSMutableParagraphStyle()
+        codeParagraph.lineSpacing = 3.0
+        codeParagraph.paragraphSpacing = 2.0
+        codeParagraph.firstLineHeadIndent = 8
+        codeParagraph.headIndent = 8
+
         let baseColor: NSColor = isError ? .systemRed : .labelColor
         let baseAttrs: [NSAttributedString.Key: Any] = [
             .font: baseFont,
             .foregroundColor: baseColor,
             .paragraphStyle: paragraph,
         ]
+        let codeBlockAttrs: [NSAttributedString.Key: Any] = [
+            .font: codeFont,
+            .foregroundColor: baseColor,
+            .backgroundColor: NSColor.labelColor.withAlphaComponent(0.06),
+            .paragraphStyle: codeParagraph,
+        ]
 
         let lines = markdown.components(separatedBy: "\n")
         let result = NSMutableAttributedString()
+        var inCodeBlock = false
 
         for (idx, rawLine) in lines.enumerated() {
+            let trimmedFence = rawLine.trimmingCharacters(in: .whitespaces)
+            if trimmedFence.hasPrefix("```") {
+                inCodeBlock.toggle()
+                continue
+            }
+
+            if inCodeBlock {
+                result.append(NSAttributedString(string: rawLine, attributes: codeBlockAttrs))
+                if idx < lines.count - 1 {
+                    result.append(NSAttributedString(string: "\n", attributes: codeBlockAttrs))
+                }
+                continue
+            }
+
             var line = rawLine
             var lineFont = baseFont
 

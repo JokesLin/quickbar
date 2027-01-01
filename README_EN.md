@@ -39,13 +39,13 @@
 - **Pop-up on Text Selection** — Triggered on drag-select or double/triple-click, with non-text control filtering, per-app exclusion list, and `Option + D` global hotkey.
 - **OpenAI-Compatible Streaming API + Fast Translation**:
   - **Fast Translation**: Built-in zero-dependency Bing translation script with one-click **AI Refine** toggle on the result card.
-  - **OpenAI-Compatible HTTP API (v1.2.0)**: Native `URLSession` SSE streaming with one-click presets for **DeepSeek, OpenAI, OpenRouter, Volcengine Ark, and local Ollama** (or any custom endpoint). `config.json` is saved with `0600` permissions.
+  - **OpenAI-Compatible HTTP API**: Native `URLSession` SSE streaming with one-click presets for **DeepSeek, OpenAI, OpenRouter, Volcengine Ark, and local Ollama**, built-in **Test Connection**, and automatic macOS Keychain storage for your API key.
   - **Optional Local CLI Backend**: Also supports local `doubao` CLI streaming with automatic idle memory recycling.
 - **Local History Manager** — Saves results locally (`~/.config/quickbar/history.json`) with instant search, action filtering, one-click copy, and Markdown export.
 
 ## Quick Start
 
-### Option 1: Prebuilt App (Apple Silicon)
+### Option 1: Prebuilt App (Universal 2: Apple Silicon + Intel)
 Download the latest `QuickBar-v*.zip` from [Releases](https://github.com/JokesLin/quickbar/releases), unzip, and drag `QuickBar.app` into `/Applications/`.
 
 ```bash

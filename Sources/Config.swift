@@ -100,6 +100,76 @@ let availableDoubaoModels: [ModelOption] = [
     ModelOption(id: "person-glm-5-3-flash-261111", label: "GLM 5.3 Flash"),
 ]
 
+enum KeychainStore {
+    static let service = "com.local.quickbar.openai-api-key"
+    static let account = "openai-api-key"
+
+    static func read(service: String = service, account: String = account) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = ["find-generic-password", "-s", service, "-a", account, "-w"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            p.waitUntilExit()
+            guard p.terminationStatus == 0 else { return nil }
+            let data = out.fileHandleForReading.readDataToEndOfFile()
+            let str = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return str.isEmpty ? nil : str
+        } catch {
+            return nil
+        }
+    }
+
+    @discardableResult
+    static func write(_ secret: String, service: String = service, account: String = account) -> Bool {
+        let trimmed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            delete(service: service, account: account)
+            return true
+        }
+        // Hex-encode via stdin so the API key never appears in process arguments (`ps`).
+        let hex = Data(trimmed.utf8).map { String(format: "%02x", $0) }.joined()
+        let cmd = "add-generic-password -U -s \(service) -a \(account) -X \(hex)\n"
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = ["-q", "-i"]
+        let inputPipe = Pipe()
+        p.standardInput = inputPipe
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            if let data = cmd.data(using: .utf8) {
+                inputPipe.fileHandleForWriting.write(data)
+            }
+            try? inputPipe.fileHandleForWriting.close()
+            p.waitUntilExit()
+            return p.terminationStatus == 0 && read(service: service, account: account) == trimmed
+        } catch {
+            return false
+        }
+    }
+
+    @discardableResult
+    static func delete(service: String = service, account: String = account) -> Bool {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        p.arguments = ["delete-generic-password", "-s", service, "-a", account]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            p.waitUntilExit()
+            return p.terminationStatus == 0
+        } catch {
+            return false
+        }
+    }
+}
+
 struct QuickBarConfig: Codable {
     var autoPopupOnSelection: Bool = true
     var clipboardFallback: Bool = true
@@ -177,11 +247,23 @@ struct QuickBarConfig: Codable {
 
     static func load() -> QuickBarConfig {
         guard let data = try? Data(contentsOf: configURL) else {
-            let cfg = QuickBarConfig.defaultConfig
+            var cfg = QuickBarConfig.defaultConfig
+            if let kcKey = KeychainStore.read() {
+                cfg.openaiAPIKey = kcKey
+            }
             cfg.save()
             return cfg
         }
-        if let decoded = try? JSONDecoder().decode(QuickBarConfig.self, from: data) {
+        if var decoded = try? JSONDecoder().decode(QuickBarConfig.self, from: data) {
+            let diskKey = decoded.openaiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !diskKey.isEmpty {
+                // 自动将旧版本明文 API Key 迁移到 macOS 系统钥匙串，并清理磁盘明文
+                if KeychainStore.write(diskKey) {
+                    decoded.save()
+                }
+            } else if let kcKey = KeychainStore.read() {
+                decoded.openaiAPIKey = kcKey
+            }
             return decoded
         }
         return QuickBarConfig.defaultConfig
@@ -190,9 +272,14 @@ struct QuickBarConfig: Codable {
     func save() {
         let url = Self.configURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        var diskCopy = self
+        let trimmedKey = openaiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        if KeychainStore.write(trimmedKey) {
+            diskCopy.openaiAPIKey = ""
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        if let data = try? encoder.encode(self) {
+        if let data = try? encoder.encode(diskCopy) {
             try? data.write(to: url, options: .atomic)
             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }

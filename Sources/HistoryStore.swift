@@ -9,11 +9,15 @@ struct HistoryItem: Codable, Identifiable, Equatable {
     let engineLabel: String
     let sourceApp: String
 
-    var formattedTime: String {
+    private static let displayFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.locale = Locale(identifier: "zh_CN")
         fmt.dateFormat = "MM-dd HH:mm"
-        return fmt.string(from: timestamp)
+        return fmt
+    }()
+
+    var formattedTime: String {
+        Self.displayFormatter.string(from: timestamp)
     }
 
     var shortSourcePreview: String {
@@ -132,9 +136,14 @@ final class HistoryStore {
         }
     }
 
-    func exportMarkdown(items targetItems: [HistoryItem]) -> String {
+    private static let exportFormatter: DateFormatter = {
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        return fmt
+    }()
+
+    func exportMarkdown(items targetItems: [HistoryItem]) -> String {
+        let fmt = Self.exportFormatter
         var lines: [String] = [
             "# QuickBar 划词历史导出",
             "",

@@ -69,6 +69,10 @@ enum TextCapture {
         return nil
     }
 
+    /// 单次剪贴板无损快照内存上限（8 MiB），避免用户刚复制大图/视频时触发高内存分配或覆写大图
+    private static let maxSnapshotBytes = 8 * 1024 * 1024
+    private static let maxSingleTypeBytes = 4 * 1024 * 1024
+
     static func captureSelectedText(
         allowClipboardFallback: Bool,
         completion: @escaping @MainActor (String?) -> Void
@@ -84,7 +88,11 @@ enum TextCapture {
         }
 
         let pb = NSPasteboard.general
-        let snapshot = snapshotPasteboard(pb)
+        guard let snapshot = snapshotPasteboard(pb) else {
+            // 剪贴板当前包含超大二进制对象（如高分辨率原图），跳过 Cmd+C 兜底以保护内存和剪贴板内容
+            completion(nil)
+            return
+        }
         let beforeCount = pb.changeCount
         sendCommandC()
         pollPasteboard(pb: pb, beforeCount: beforeCount, snapshot: snapshot, attempt: 0, maxAttempts: 8, completion: completion)
@@ -133,13 +141,18 @@ enum TextCapture {
         return trimmed
     }
 
-    private static func snapshotPasteboard(_ pb: NSPasteboard) -> [[(NSPasteboard.PasteboardType, Data)]] {
+    private static func snapshotPasteboard(_ pb: NSPasteboard) -> [[(NSPasteboard.PasteboardType, Data)]]? {
         guard let items = pb.pasteboardItems else { return [] }
         var saved: [[(NSPasteboard.PasteboardType, Data)]] = []
+        var totalBytes = 0
         for item in items {
             var pairs: [(NSPasteboard.PasteboardType, Data)] = []
             for t in item.types {
                 if let data = item.data(forType: t) {
+                    if data.count > maxSingleTypeBytes || totalBytes + data.count > maxSnapshotBytes {
+                        return nil
+                    }
+                    totalBytes += data.count
                     pairs.append((t, data))
                 }
             }
