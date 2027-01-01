@@ -56,7 +56,7 @@ jobs:
           ditto -c -k --sequesterRsrc --keepParent "$PWD/build/QuickBar.app" "$ZIP"
           shasum -a 256 "$ZIP" > SHA256SUMS.txt
           cat SHA256SUMS.txt
-          echo "zip=${ZIP}" >> "$GITHUB_ENV"
+          echo "ZIP=${ZIP}" >> "$GITHUB_ENV"
 
       - name: Upload assets to GitHub Release
         env:
