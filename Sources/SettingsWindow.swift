@@ -337,12 +337,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         }
 
         translateEnginePop = NSPopUpButton(frame: .zero, pullsDown: false)
+        translateEnginePop.autoenablesItems = false
         let hasAppleOffline = ActionRunner.hasAppleOfflineTranslator
         for pref in TranslateEnginePref.allCases {
             let title = (pref == .apple && !hasAppleOffline)
                 ? "\(pref.displayName)（未检测到离线组件）"
                 : pref.displayName
             translateEnginePop.addItem(withTitle: title)
+            if pref == .apple && !hasAppleOffline {
+                translateEnginePop.lastItem?.isEnabled = false
+            }
         }
         addPopRow("翻译默认引擎：", pop: translateEnginePop, in: view, at: y)
         y -= 34

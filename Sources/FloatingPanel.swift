@@ -357,6 +357,7 @@ final class QuickBarPanelController {
     private var isStreaming = false
     private var loadingTimer: Timer?
     private var loadingStep = 0
+    private var loadingStatusPrefix = ""
     private var copyResetWork: DispatchWorkItem?
 
     private var panel: NonActivatingPanel!
@@ -714,7 +715,8 @@ final class QuickBarPanelController {
         let initialSize = NSSize(width: cardWidth, height: cardMinHeight)
         let targetFrame = clampedFrame(size: initialSize, near: anchorPoint, preferAbove: false)
         layoutResultViews(size: initialSize)
-        statusLabel.stringValue = "\(engineLabel) · 正在生成…"
+        loadingStatusPrefix = "\(engineLabel) · 正在生成"
+        statusLabel.stringValue = "\(loadingStatusPrefix)…"
         renderResultText("正在思考中…", isError: false, autoScrollToEnd: false)
 
         if !panel.isVisible {
@@ -735,12 +737,14 @@ final class QuickBarPanelController {
             }
         }
 
-        startLoadingTimer(engineLabel: engineLabel)
+        startLoadingTimer()
     }
 
     func updateStatusLabel(_ text: String) {
         guard mode == .result, isStreaming, rawResultText.isEmpty else { return }
-        statusLabel.stringValue = text
+        let trimmed = text.trimmingCharacters(in: CharacterSet(charactersIn: ".…"))
+        loadingStatusPrefix = trimmed
+        statusLabel.stringValue = "\(trimmed)…"
     }
 
     func appendDelta(_ chunk: String) {
@@ -866,7 +870,7 @@ final class QuickBarPanelController {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.3, execute: work)
     }
 
-    private func startLoadingTimer(engineLabel: String) {
+    private func startLoadingTimer() {
         stopLoadingTimer()
         loadingStep = 0
         loadingTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
@@ -874,7 +878,7 @@ final class QuickBarPanelController {
                 guard let self, self.isStreaming, self.rawResultText.isEmpty else { return }
                 self.loadingStep = (self.loadingStep + 1) % 4
                 let dots = String(repeating: ".", count: self.loadingStep)
-                self.statusLabel.stringValue = "\(engineLabel) · 正在生成\(dots)"
+                self.statusLabel.stringValue = "\(self.loadingStatusPrefix)\(dots)"
             }
         }
     }

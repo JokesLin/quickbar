@@ -251,7 +251,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
 
     private func installEventMonitors() {
         globalMouseDownMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseDown) { [weak self] _ in
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.handleGlobalLeftMouseDown()
             }
         }
@@ -259,7 +259,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
         globalMouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] event in
             let clickCount = event.clickCount
             let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            Task { @MainActor in
+            MainActor.assumeIsolated {
                 self?.handleGlobalLeftMouseUp(clickCount: clickCount, modifiers: modifiers)
             }
         }

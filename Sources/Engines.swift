@@ -292,7 +292,13 @@ actor NativeBingTranslator {
         var results: [String] = []
         for chunk in chunks {
             try Task.checkCancellation()
-            guard let url = URL(string: "https://cn.bing.com/ttranslatev3?isVertical=1&&IG=\(token.ig)&IID=\(token.iid)") else {
+            var comps = URLComponents(string: "https://cn.bing.com/ttranslatev3")
+            comps?.queryItems = [
+                URLQueryItem(name: "isVertical", value: "1"),
+                URLQueryItem(name: "IG", value: token.ig),
+                URLQueryItem(name: "IID", value: token.iid),
+            ]
+            guard let url = comps?.url else {
                 throw BingError(message: "无效的必应翻译接口")
             }
             var req = URLRequest(url: url)
