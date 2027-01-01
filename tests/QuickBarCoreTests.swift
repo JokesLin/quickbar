@@ -57,6 +57,9 @@ enum QuickBarCoreTests {
         checkEqual(cfg.maxHistoryCount, 50, "Legacy maxHistoryCount preserved")
         checkEqual(cfg.translateEngine, .cli, "Legacy translateEngine preserved")
         checkEqual(cfg.aiProvider, .doubaoCLI, "Missing aiProvider defaults to doubaoCLI")
+        checkEqual(cfg.hotkeyPreset, .optionD, "Legacy hotkey defaults to optionD")
+        checkEqual(cfg.enableCustomAction, false, "Legacy enableCustomAction defaults to false")
+        checkEqual(cfg.customActionTitle, "润色", "Default customActionTitle")
         checkEqual(cfg.openaiBaseURL, "https://api.deepseek.com/v1", "Default OpenAI baseURL set")
         checkEqual(cfg.activeAIEngineDisplayName, "豆包 2.2 Turbo", "Active label resolves Doubao model name")
     }
@@ -84,6 +87,14 @@ enum QuickBarCoreTests {
         check(decoded.isAppExcluded(bundleID: "COM.APPLE.FINDER", appName: "Finder"), "Case-insensitive bundleID exclusion")
         check(decoded.isAppExcluded(bundleID: "com.example.term", appName: "terminal"), "Case-insensitive appName exclusion")
         check(!decoded.isAppExcluded(bundleID: "com.apple.Safari", appName: "Safari"), "Non-excluded app allowed")
+
+        // Hotkey preset matching & custom action title truncation
+        check(HotkeyPreset.optionD.matches(keyCode: 2, modifiers: .option), "Option+D matches")
+        check(!HotkeyPreset.optionD.matches(keyCode: 2, modifiers: [.command, .option]), "Option+D rejects Cmd+Option+D")
+        check(HotkeyPreset.cmdShiftD.matches(keyCode: 2, modifiers: [.command, .shift]), "Cmd+Shift+D matches")
+        var customCfg = QuickBarConfig.defaultConfig
+        customCfg.customActionTitle = "学术润色长名字"
+        checkEqual(QuickAction.custom.title(with: customCfg), "学术润色", "Custom title truncates cleanly to 4 chars")
     }
 
     private static func testOpenAIURLNormalization() {

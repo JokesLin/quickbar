@@ -368,6 +368,7 @@ final class QuickBarPanelController {
     private var barTranslateBtn: HoverPillButton!
     private var barSummarizeBtn: HoverPillButton!
     private var barExplainBtn: HoverPillButton!
+    private var barCustomBtn: HoverPillButton!
     private var barSettingsBtn: HoverPillButton!
 
     private var resultContainer: NSView!
@@ -375,6 +376,7 @@ final class QuickBarPanelController {
     private var tabTranslateBtn: HoverPillButton!
     private var tabSummarizeBtn: HoverPillButton!
     private var tabExplainBtn: HoverPillButton!
+    private var tabCustomBtn: HoverPillButton!
     private var cardSettingsBtn: HoverPillButton!
     private var cardCloseBtn: HoverPillButton!
     private var topDivider: NSView!
@@ -387,8 +389,10 @@ final class QuickBarPanelController {
     private var retryBtn: HoverPillButton!
     private var copyBtn: HoverPillButton!
 
-    private let toolbarSize = NSSize(width: 248, height: 38)
-    private let cardWidth: CGFloat = 404
+    private var customActionEnabled = false
+    private var customActionTitle = "润色"
+    private var toolbarSize: NSSize { NSSize(width: customActionEnabled ? 314 : 248, height: 38) }
+    private var cardWidth: CGFloat { customActionEnabled ? 428 : 404 }
     private let cardMinHeight: CGFloat = 176
     private let cardMaxHeight: CGFloat = 420
 
@@ -405,6 +409,18 @@ final class QuickBarPanelController {
         }
     }
 
+    func applyCustomAction(enabled: Bool, title: String) {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        customActionEnabled = enabled
+        customActionTitle = clean.isEmpty ? "润色" : String(clean.prefix(4))
+        barCustomBtn.setTitle(customActionTitle)
+        tabCustomBtn.setTitle(customActionTitle)
+        layoutToolbarViews()
+        if mode == .result {
+            layoutResultViews(size: NSSize(width: cardWidth, height: panel.frame.height))
+        }
+    }
+
     func refreshDynamicColors() {
         visualEffect.effectiveAppearance.performAsCurrentDrawingAppearance {
             visualEffect.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.15).cgColor
@@ -413,8 +429,8 @@ final class QuickBarPanelController {
             bottomDivider.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.10).cgColor
         }
         for btn in [
-            barTranslateBtn, barSummarizeBtn, barExplainBtn, barSettingsBtn,
-            tabTranslateBtn, tabSummarizeBtn, tabExplainBtn, cardSettingsBtn, cardCloseBtn,
+            barTranslateBtn, barSummarizeBtn, barExplainBtn, barCustomBtn, barSettingsBtn,
+            tabTranslateBtn, tabSummarizeBtn, tabExplainBtn, tabCustomBtn, cardSettingsBtn, cardCloseBtn,
             altEngineBtn, stopBtn, retryBtn, copyBtn,
         ] {
             btn?.updateAppearance()
@@ -491,6 +507,14 @@ final class QuickBarPanelController {
         )
         barExplainBtn.onClick = { [weak self] in self?.onSelectAction?(.explain) }
 
+        barCustomBtn = HoverPillButton(
+            frame: NSRect(x: 204, y: 5, width: 64, height: 28),
+            title: customActionTitle,
+            symbolName: QuickAction.custom.symbolName,
+            tooltip: "执行自定义 AI 提示词动作"
+        )
+        barCustomBtn.onClick = { [weak self] in self?.onSelectAction?(.custom) }
+
         toolbarSeparator = NSView(frame: NSRect(x: 206, y: 10, width: 1, height: 18))
         toolbarSeparator.wantsLayer = true
 
@@ -506,8 +530,27 @@ final class QuickBarPanelController {
         toolbarContainer.addSubview(barTranslateBtn)
         toolbarContainer.addSubview(barSummarizeBtn)
         toolbarContainer.addSubview(barExplainBtn)
+        toolbarContainer.addSubview(barCustomBtn)
         toolbarContainer.addSubview(toolbarSeparator)
         toolbarContainer.addSubview(barSettingsBtn)
+        layoutToolbarViews()
+    }
+
+    private func layoutToolbarViews() {
+        toolbarContainer.frame = NSRect(origin: .zero, size: toolbarSize)
+        barTranslateBtn.frame = NSRect(x: 6, y: 5, width: 64, height: 28)
+        barSummarizeBtn.frame = NSRect(x: 72, y: 5, width: 64, height: 28)
+        barExplainBtn.frame = NSRect(x: 138, y: 5, width: 64, height: 28)
+        if customActionEnabled {
+            barCustomBtn.isHidden = false
+            barCustomBtn.frame = NSRect(x: 204, y: 5, width: 64, height: 28)
+            toolbarSeparator.frame = NSRect(x: 272, y: 10, width: 1, height: 18)
+            barSettingsBtn.frame = NSRect(x: 278, y: 5, width: 30, height: 28)
+        } else {
+            barCustomBtn.isHidden = true
+            toolbarSeparator.frame = NSRect(x: 206, y: 10, width: 1, height: 18)
+            barSettingsBtn.frame = NSRect(x: 212, y: 5, width: 30, height: 28)
+        }
     }
 
     private func buildResultView() {
@@ -524,6 +567,9 @@ final class QuickBarPanelController {
         tabExplainBtn = HoverPillButton(frame: .zero, title: "解释", symbolName: QuickAction.explain.symbolName, fontSize: 12, symbolSize: 11.5)
         tabExplainBtn.onClick = { [weak self] in self?.onSelectAction?(.explain) }
 
+        tabCustomBtn = HoverPillButton(frame: .zero, title: customActionTitle, symbolName: QuickAction.custom.symbolName, fontSize: 12, symbolSize: 11.5)
+        tabCustomBtn.onClick = { [weak self] in self?.onSelectAction?(.custom) }
+
         cardSettingsBtn = HoverPillButton(frame: .zero, title: nil, symbolName: "gearshape", symbolSize: 13, tooltip: "设置与历史记录")
         cardSettingsBtn.onClick = { [weak self] in self?.onOpenSettings?() }
 
@@ -533,6 +579,7 @@ final class QuickBarPanelController {
         headerView.addSubview(tabTranslateBtn)
         headerView.addSubview(tabSummarizeBtn)
         headerView.addSubview(tabExplainBtn)
+        headerView.addSubview(tabCustomBtn)
         headerView.addSubview(cardSettingsBtn)
         headerView.addSubview(cardCloseBtn)
 
@@ -603,6 +650,12 @@ final class QuickBarPanelController {
         tabTranslateBtn.frame = NSRect(x: 10, y: 6, width: 60, height: 26)
         tabSummarizeBtn.frame = NSRect(x: 74, y: 6, width: 60, height: 26)
         tabExplainBtn.frame = NSRect(x: 138, y: 6, width: 60, height: 26)
+        if customActionEnabled {
+            tabCustomBtn.isHidden = false
+            tabCustomBtn.frame = NSRect(x: 202, y: 6, width: 64, height: 26)
+        } else {
+            tabCustomBtn.isHidden = true
+        }
         cardCloseBtn.frame = NSRect(x: w - 34, y: 6, width: 26, height: 26)
         cardSettingsBtn.frame = NSRect(x: w - 64, y: 6, width: 26, height: 26)
 
@@ -672,6 +725,7 @@ final class QuickBarPanelController {
         onVisibilityChanged?(true)
 
         visualEffect.layer?.cornerRadius = 12
+        layoutToolbarViews()
         refreshDynamicColors()
         toolbarContainer.isHidden = false
         resultContainer.isHidden = true
@@ -823,6 +877,7 @@ final class QuickBarPanelController {
         tabTranslateBtn.isSelectedState = (activeAction == .translate)
         tabSummarizeBtn.isSelectedState = (activeAction == .summarize)
         tabExplainBtn.isSelectedState = (activeAction == .explain)
+        tabCustomBtn.isSelectedState = (activeAction == .custom)
     }
 
     private func renderResultText(_ text: String, isError: Bool, autoScrollToEnd: Bool) {

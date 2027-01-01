@@ -26,6 +26,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
     private var autoPopupCheck: NSButton!
     private var fallbackCheck: NSButton!
     private var hotkeyCheck: NSButton!
+    private var hotkeyPresetPop: NSPopUpButton!
     private var menuBarIconCheck: NSButton!
     private var launchAtLoginCheck: NSButton!
     private var appearanceSegment: NSSegmentedControl!
@@ -47,6 +48,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
     private var testConnBtn: NSButton!
     private var summarizeTextView: NSTextView!
     private var explainTextView: NSTextView!
+    private var enableCustomActionCheck: NSButton!
+    private var customActionTitleField: NSTextField!
+    private var customActionPromptView: NSTextView!
     private var excludedAppsField: NSTextField!
 
     // 页 3：历史记录
@@ -118,7 +122,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
 
     private func buildWindow() {
         let w: CGFloat = 640
-        let h: CGFloat = 596
+        let h: CGFloat = 656
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: w, height: h),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -239,10 +243,18 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         view.addSubview(fallbackCheck)
         y -= 24
 
-        hotkeyCheck = NSButton(checkboxWithTitle: "同时启用快捷键 Option + D 呼出工具条", target: self, action: #selector(handleControlChanged))
-        hotkeyCheck.frame = NSRect(x: 26, y: y, width: w - 52, height: 20)
+        hotkeyCheck = NSButton(checkboxWithTitle: "启用全局快捷键呼出工具条：", target: self, action: #selector(handleControlChanged))
+        hotkeyCheck.frame = NSRect(x: 26, y: y, width: 205, height: 20)
         view.addSubview(hotkeyCheck)
-        y -= 24
+
+        hotkeyPresetPop = NSPopUpButton(frame: NSRect(x: 236, y: y - 2, width: 210, height: 24), pullsDown: false)
+        for preset in HotkeyPreset.allCases {
+            hotkeyPresetPop.addItem(withTitle: preset.displayName)
+        }
+        hotkeyPresetPop.target = self
+        hotkeyPresetPop.action = #selector(handleControlChanged)
+        view.addSubview(hotkeyPresetPop)
+        y -= 26
 
         menuBarIconCheck = NSButton(checkboxWithTitle: "在顶部菜单栏显示快捷图标（方便随时进设置或暂停划词）", target: self, action: #selector(handleControlChanged))
         menuBarIconCheck.frame = NSRect(x: 26, y: y, width: w - 52, height: 20)
@@ -473,8 +485,44 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
             return tv
         }
 
-        summarizeTextView = addMultiLineEditor("「总结」提示词：", height: 54)
-        explainTextView = addMultiLineEditor("「解释」提示词：", height: 54)
+        summarizeTextView = addMultiLineEditor("「总结」提示词：", height: 46)
+        explainTextView = addMultiLineEditor("「解释」提示词：", height: 46)
+
+        enableCustomActionCheck = NSButton(checkboxWithTitle: "启用第 4 个自定义动作按钮", target: self, action: #selector(handleControlChanged))
+        enableCustomActionCheck.frame = NSRect(x: 24, y: y, width: 215, height: 18)
+        view.addSubview(enableCustomActionCheck)
+
+        let customNameLbl = NSTextField(labelWithString: "按钮名称：")
+        customNameLbl.font = NSFont.systemFont(ofSize: 12)
+        customNameLbl.textColor = .secondaryLabelColor
+        customNameLbl.alignment = .right
+        customNameLbl.frame = NSRect(x: 250, y: y + 1, width: 68, height: 16)
+        view.addSubview(customNameLbl)
+
+        customActionTitleField = NSTextField(frame: NSRect(x: 322, y: y - 2, width: 100, height: 22))
+        customActionTitleField.font = NSFont.systemFont(ofSize: 12.5)
+        customActionTitleField.placeholderString = "润色（≤4字）"
+        customActionTitleField.target = self
+        customActionTitleField.action = #selector(handleManualSave)
+        view.addSubview(customActionTitleField)
+        y -= 54
+
+        let customScroll = NSScrollView(frame: NSRect(x: 24, y: y, width: w - 48, height: 46))
+        customScroll.hasVerticalScroller = true
+        customScroll.autohidesScrollers = true
+        customScroll.borderType = .bezelBorder
+        customActionPromptView = NSTextView(frame: NSRect(x: 0, y: 0, width: w - 52, height: 46))
+        customActionPromptView.font = NSFont.systemFont(ofSize: 12.5)
+        customActionPromptView.isRichText = false
+        customActionPromptView.isAutomaticQuoteSubstitutionEnabled = false
+        customActionPromptView.textContainerInset = NSSize(width: 6, height: 5)
+        customActionPromptView.isVerticallyResizable = true
+        customActionPromptView.isHorizontallyResizable = false
+        customActionPromptView.autoresizingMask = [.width]
+        customActionPromptView.textContainer?.widthTracksTextView = true
+        customScroll.documentView = customActionPromptView
+        view.addSubview(customScroll)
+        y -= 24
 
         let exLbl = NSTextField(labelWithString: "不自动弹出的应用（英文逗号分隔，可填应用名或 Bundle ID）：")
         exLbl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
@@ -509,7 +557,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         view.addSubview(historySearchField)
 
         historyFilterPop = NSPopUpButton(frame: NSRect(x: 248, y: topBarY, width: 96, height: 24), pullsDown: false)
-        historyFilterPop.addItems(withTitles: ["全部", "翻译", "总结", "解释"])
+        historyFilterPop.addItems(withTitles: ["全部", "翻译", "总结", "解释", "自定义"])
         historyFilterPop.target = self
         historyFilterPop.action = #selector(handleHistoryFilterChanged)
         view.addSubview(historyFilterPop)
@@ -663,6 +711,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         autoPopupCheck.state = config.autoPopupOnSelection ? .on : .off
         fallbackCheck.state = config.clipboardFallback ? .on : .off
         hotkeyCheck.state = config.enableHotkey ? .on : .off
+        if let hkIdx = HotkeyPreset.allCases.firstIndex(of: config.hotkeyPreset) {
+            hotkeyPresetPop.selectItem(at: hkIdx)
+        } else {
+            hotkeyPresetPop.selectItem(at: 0)
+        }
+        hotkeyPresetPop.isEnabled = config.enableHotkey
         menuBarIconCheck.state = config.showMenuBarIcon ? .on : .off
         launchAtLoginCheck.state = LaunchAgentManager.isEnabled() ? .on : .off
 
@@ -711,6 +765,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
 
         summarizeTextView.string = config.summarizePrompt
         explainTextView.string = config.explainPrompt
+        enableCustomActionCheck.state = config.enableCustomAction ? .on : .off
+        customActionTitleField.stringValue = config.customActionTitle
+        customActionPromptView.string = config.customActionPrompt
         excludedAppsField.stringValue = config.excludedApps.joined(separator: ", ")
 
         refreshPermCardColor()
@@ -737,6 +794,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         config.autoPopupOnSelection = (autoPopupCheck.state == .on)
         config.clipboardFallback = (fallbackCheck.state == .on)
         config.enableHotkey = (hotkeyCheck.state == .on)
+        hotkeyPresetPop.isEnabled = config.enableHotkey
+        let hkIdx = hotkeyPresetPop.indexOfSelectedItem
+        if hkIdx >= 0 && hkIdx < HotkeyPreset.allCases.count {
+            config.hotkeyPreset = HotkeyPreset.allCases[hkIdx]
+        }
         config.showMenuBarIcon = (menuBarIconCheck.state == .on)
         config.enableHistory = (enableHistoryCheck.state == .on)
 
@@ -778,6 +840,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         let ep = explainTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !ep.isEmpty { config.explainPrompt = ep }
 
+        config.enableCustomAction = (enableCustomActionCheck.state == .on)
+        let ct = customActionTitleField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ct.isEmpty { config.customActionTitle = String(ct.prefix(4)) }
+        let cp = customActionPromptView.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cp.isEmpty { config.customActionPrompt = cp }
+
         config.excludedApps = excludedAppsField.stringValue
             .components(separatedBy: CharacterSet(charactersIn: ",，\n"))
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -800,6 +868,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         case 1: return .translate
         case 2: return .summarize
         case 3: return .explain
+        case 4: return .custom
         default: return nil
         }
     }
@@ -888,11 +957,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         }()
 
         if let badge = cell.viewWithTag(101) as? NSTextField {
-            badge.stringValue = item.action.title
+            badge.stringValue = item.action.title(with: config)
             switch item.action {
             case .translate: badge.textColor = .systemBlue
             case .summarize: badge.textColor = .systemPurple
             case .explain: badge.textColor = .systemOrange
+            case .custom: badge.textColor = .systemGreen
             }
         }
         if let time = cell.viewWithTag(102) as? NSTextField {

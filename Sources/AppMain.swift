@@ -60,6 +60,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         AppearanceManager.apply(config.appearance)
         panelController.applyAppearance(config.appearance)
+        panelController.applyCustomAction(enabled: config.enableCustomAction, title: config.customActionTitle)
         syncMenuBarItem()
 
         setupSignals()
@@ -143,6 +144,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
             self.config = newCfg
             AppearanceManager.apply(newCfg.appearance)
             self.panelController.applyAppearance(newCfg.appearance)
+            self.panelController.applyCustomAction(enabled: newCfg.enableCustomAction, title: newCfg.customActionTitle)
             self.runner.scheduleCLIRecycle(minutes: newCfg.cliIdleRecycleMinutes)
             self.syncMenuBarItem()
         }
@@ -269,7 +271,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
             let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             MainActor.assumeIsolated {
                 guard let self else { return }
-                let isHotkey = (keyCode == UInt16(kVK_ANSI_D) && mods == .option)
+                let isHotkey = self.config.enableHotkey && self.config.hotkeyPreset.matches(keyCode: keyCode, modifiers: mods)
                 let isEsc = (keyCode == UInt16(kVK_Escape))
                 if !isHotkey && !isEsc && self.panelController.mode == .hidden {
                     return
@@ -419,8 +421,7 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
         }
 
         if config.enableHotkey,
-           keyCode == UInt16(kVK_ANSI_D),
-           modifiers == .option,
+           config.hotkeyPreset.matches(keyCode: keyCode, modifiers: modifiers),
            TextCapture.hasAccessibilityPermission()
         {
             let mouse = NSEvent.mouseLocation

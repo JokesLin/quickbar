@@ -36,7 +36,7 @@
 
 ## 核心特性
 
-- **划选松手自动浮出**：拖选或双击/三击选中文本，鼠标旁即时弹出毛玻璃工具条；内置非文本控件过滤与应用黑名单防误触，也支持 `Option + D` 全局快捷键呼出。
+- **划选松手自动浮出 + 自定义快捷键与第 4 动作**：拖选或双击/三击选中文本即时弹出毛玻璃工具条；内置非文本控件过滤与应用黑名单防误触；支持在设置中自由切换全局快捷键预设（`Option + D / Space / S / Q`、`Control + Option + D`、`Command + Shift + D`）以及开启第 4 个自定义 AI 动作按钮（如「润色」「改错」）。
 - **双模式 AI 后端 + 亚秒级翻译**：
   - **翻译**：纯 Swift 原生 `URLSession` 必应翻译（HTTP/2 长连接复用 + 900 字自动分段，无需启动 Python 子进程），亚秒级返回；卡片底部可一键切换 **「AI精译」**。
   - **OpenAI 兼容 HTTP API**：原生 `URLSession` SSE 流式输出，内置 **DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama** 一键预设，支持一键 **「测试连接」**，API Key 自动存入 macOS 系统钥匙串（旧明文配置无感迁移）。
@@ -145,9 +145,9 @@ quickbar/
 
 欢迎提交 Issue 或 Pull Request！后续路线图方向：
 - [x] 支持直连任意 OpenAI 兼容 HTTP API（DeepSeek / OpenAI / 火山方舟 / OpenRouter / 本机 Ollama）
-- [x] macOS CI 自动化构建、核心单元测试与 Tag 自动发布
-- [ ] 支持自定义快捷键组合与自定义按钮动作
-- [ ] 支持 macOS 15+ 原生 Apple Translation 离线框架
+- [x] macOS CI 自动化构建、核心单元测试与 Universal 2 Tag 自动发布
+- [x] 支持自定义快捷键预设与自定义第 4 个动作按钮（如「润色」）
+- [x] 支持 macOS 26+ 原生 Apple `Translation` 无界面离线翻译框架（并兼容旧版 macOS 13–15）
 
 ## 同作者原生 macOS 工具
 

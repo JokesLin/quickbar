@@ -68,13 +68,23 @@ enum QuickAction: String, Codable, CaseIterable {
     case translate = "translate"
     case summarize = "summarize"
     case explain = "explain"
+    case custom = "custom"
 
     var title: String {
         switch self {
         case .translate: return "翻译"
         case .summarize: return "总结"
         case .explain: return "解释"
+        case .custom: return "润色"
         }
+    }
+
+    func title(with config: QuickBarConfig) -> String {
+        if self == .custom {
+            let clean = config.customActionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty ? "润色" : String(clean.prefix(4))
+        }
+        return title
     }
 
     var symbolName: String {
@@ -82,7 +92,50 @@ enum QuickAction: String, Codable, CaseIterable {
         case .translate: return "character.book.closed"
         case .summarize: return "text.alignleft"
         case .explain: return "lightbulb"
+        case .custom: return "wand.and.stars"
         }
+    }
+}
+
+enum HotkeyPreset: String, Codable, CaseIterable {
+    case optionD = "option_d"
+    case optionSpace = "option_space"
+    case optionS = "option_s"
+    case optionQ = "option_q"
+    case ctrlOptionD = "ctrl_option_d"
+    case cmdShiftD = "cmd_shift_d"
+
+    var displayName: String {
+        switch self {
+        case .optionD: return "Option + D（默认）"
+        case .optionSpace: return "Option + Space"
+        case .optionS: return "Option + S"
+        case .optionQ: return "Option + Q"
+        case .ctrlOptionD: return "Control + Option + D"
+        case .cmdShiftD: return "Command + Shift + D"
+        }
+    }
+
+    var keyCode: UInt16 {
+        switch self {
+        case .optionD, .ctrlOptionD, .cmdShiftD: return 2   // kVK_ANSI_D
+        case .optionSpace: return 49                         // kVK_Space
+        case .optionS: return 1                              // kVK_ANSI_S
+        case .optionQ: return 12                             // kVK_ANSI_Q
+        }
+    }
+
+    var modifiers: NSEvent.ModifierFlags {
+        switch self {
+        case .optionD, .optionSpace, .optionS, .optionQ: return .option
+        case .ctrlOptionD: return [.control, .option]
+        case .cmdShiftD: return [.command, .shift]
+        }
+    }
+
+    func matches(keyCode: UInt16, modifiers: NSEvent.ModifierFlags) -> Bool {
+        let relevant = modifiers.intersection([.command, .option, .control, .shift])
+        return keyCode == self.keyCode && relevant == self.modifiers
     }
 }
 
@@ -197,6 +250,7 @@ struct QuickBarConfig: Codable {
     var autoPopupOnSelection: Bool = true
     var clipboardFallback: Bool = true
     var enableHotkey: Bool = true
+    var hotkeyPreset: HotkeyPreset = .optionD
     var showMenuBarIcon: Bool = true
     var appearance: AppearanceMode = .system
     var enableHistory: Bool = true
@@ -216,15 +270,19 @@ struct QuickBarConfig: Codable {
     ]
     var summarizePrompt: String = "请用简洁中文分点总结以下内容的核心要点（3~5条，直接输出要点，不要寒暄和多余开场白）："
     var explainPrompt: String = "请用通俗清晰的大白话解释以下内容的核心含义、背景或逻辑（简洁直接，必要时举一个简短例子，不要寒暄）："
+    var enableCustomAction: Bool = false
+    var customActionTitle: String = "润色"
+    var customActionPrompt: String = "请优化以下文字的表达，使其更清晰、专业、自然流畅，保留原意，直接输出改写后的文本，不要寒暄："
 
     static let defaultConfig = QuickBarConfig()
 
     enum CodingKeys: String, CodingKey {
-        case autoPopupOnSelection, clipboardFallback, enableHotkey, showMenuBarIcon
+        case autoPopupOnSelection, clipboardFallback, enableHotkey, hotkeyPreset, showMenuBarIcon
         case appearance, enableHistory, maxHistoryCount
         case translateEngine, aiProvider, openaiBaseURL, openaiAPIKey, openaiModel
         case doubaoModel, doubaoEffort, cliIdleRecycleMinutes
         case excludedApps, summarizePrompt, explainPrompt
+        case enableCustomAction, customActionTitle, customActionPrompt
     }
 
     init() {}
@@ -235,6 +293,7 @@ struct QuickBarConfig: Codable {
         autoPopupOnSelection = try c.decodeIfPresent(Bool.self, forKey: .autoPopupOnSelection) ?? def.autoPopupOnSelection
         clipboardFallback = try c.decodeIfPresent(Bool.self, forKey: .clipboardFallback) ?? def.clipboardFallback
         enableHotkey = try c.decodeIfPresent(Bool.self, forKey: .enableHotkey) ?? def.enableHotkey
+        hotkeyPreset = try c.decodeIfPresent(HotkeyPreset.self, forKey: .hotkeyPreset) ?? def.hotkeyPreset
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? def.showMenuBarIcon
         appearance = try c.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? def.appearance
         enableHistory = try c.decodeIfPresent(Bool.self, forKey: .enableHistory) ?? def.enableHistory
@@ -250,6 +309,9 @@ struct QuickBarConfig: Codable {
         excludedApps = try c.decodeIfPresent([String].self, forKey: .excludedApps) ?? def.excludedApps
         summarizePrompt = try c.decodeIfPresent(String.self, forKey: .summarizePrompt) ?? def.summarizePrompt
         explainPrompt = try c.decodeIfPresent(String.self, forKey: .explainPrompt) ?? def.explainPrompt
+        enableCustomAction = try c.decodeIfPresent(Bool.self, forKey: .enableCustomAction) ?? def.enableCustomAction
+        customActionTitle = try c.decodeIfPresent(String.self, forKey: .customActionTitle) ?? def.customActionTitle
+        customActionPrompt = try c.decodeIfPresent(String.self, forKey: .customActionPrompt) ?? def.customActionPrompt
     }
 
     static var configDirURL: URL {

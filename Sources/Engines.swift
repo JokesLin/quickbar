@@ -1,4 +1,7 @@
 import Foundation
+#if compiler(>=6.2) && canImport(Translation)
+import Translation
+#endif
 
 struct EngineCallbacks: Sendable {
     let onStart: @MainActor @Sendable (String) -> Void
@@ -330,6 +333,41 @@ actor NativeBingTranslator {
     }
 }
 
+enum NativeAppleTranslator {
+    static var isSupportedOnCurrentOS: Bool {
+        #if compiler(>=6.2) && canImport(Translation)
+        if #available(macOS 26.0, *) {
+            return true
+        }
+        #endif
+        return false
+    }
+
+    static func translate(_ text: String) async throws -> String {
+        #if compiler(>=6.2) && canImport(Translation)
+        if #available(macOS 26.0, *) {
+            let targetCode = BingTranslateHelper.chooseTarget(for: text)
+            let sourceLang: Locale.Language
+            let targetLang: Locale.Language
+            if targetCode == "en" {
+                sourceLang = Locale.Language(identifier: "zh-Hans")
+                targetLang = Locale.Language(identifier: "en")
+            } else {
+                sourceLang = Locale.Language(identifier: "en")
+                targetLang = Locale.Language(identifier: "zh-Hans")
+            }
+            let session = TranslationSession(installedSource: sourceLang, target: targetLang)
+            let resp = try await session.translate(text)
+            return resp.targetText
+        }
+        #endif
+        struct UnsupportedError: LocalizedError {
+            var errorDescription: String? { "当前 macOS 版本不支持无界面原生 Translation 框架" }
+        }
+        throw UnsupportedError()
+    }
+}
+
 @MainActor
 final class ActionRunner {
     private var currentProcess: Process?
@@ -359,8 +397,15 @@ final class ActionRunner {
         return nil
     }
 
-    /// 检查当前 translator.py 同目录是否存在可用的苹果本机离线翻译辅助组件
+    /// 检查是否具备苹果本机离线翻译能力（macOS 26+ 原生 Translation 框架或外部 translator_apple）
     static var hasAppleOfflineTranslator: Bool {
+        if NativeAppleTranslator.isSupportedOnCurrentOS {
+            return true
+        }
+        return hasExternalAppleTranslatorBinary
+    }
+
+    static var hasExternalAppleTranslatorBinary: Bool {
         guard let scriptPath = translatorScriptPath else { return false }
         let dir = URL(fileURLWithPath: scriptPath).deletingLastPathComponent()
         let bin = dir.appendingPathComponent("translator_apple").path
@@ -416,9 +461,8 @@ final class ActionRunner {
                     callbacks: callbacks
                 )
             } else if pref == .apple {
-                runTranslatorScript(
+                runAppleOfflineTranslate(
                     text: text,
-                    enginePref: .apple,
                     taskID: taskID,
                     callbacks: callbacks
                 )
@@ -430,7 +474,13 @@ final class ActionRunner {
                 )
             }
         } else {
-            let instruction = (action == .summarize) ? config.summarizePrompt : config.explainPrompt
+            let instruction: String
+            switch action {
+            case .summarize: instruction = config.summarizePrompt
+            case .explain: instruction = config.explainPrompt
+            case .custom: instruction = config.customActionPrompt
+            case .translate: instruction = ""
+            }
             let prompt = "\(instruction)\n\n\(text)"
             runAI(
                 prompt: prompt,
@@ -507,13 +557,50 @@ final class ActionRunner {
                     guard self.currentTaskID == taskID else { return }
                     self.currentAsyncTask = nil
                     if Self.hasAppleOfflineTranslator {
-                        self.runTranslatorScript(text: text, enginePref: .apple, taskID: taskID, callbacks: callbacks)
+                        self.runAppleOfflineTranslate(text: text, taskID: taskID, callbacks: callbacks)
                     } else {
                         callbacks.onError("必应翻译不可用：\(error.localizedDescription)")
                     }
                 }
             }
         }
+    }
+
+    private func runAppleOfflineTranslate(
+        text: String,
+        taskID: UUID,
+        callbacks: EngineCallbacks
+    ) {
+        if NativeAppleTranslator.isSupportedOnCurrentOS {
+            callbacks.onStart("苹果本机翻译")
+            let startedAt = Date()
+            currentAsyncTask = Task {
+                do {
+                    let translated = try await NativeAppleTranslator.translate(text)
+                    let elapsed = Date().timeIntervalSince(startedAt)
+                    await MainActor.run {
+                        guard self.currentTaskID == taskID else { return }
+                        self.currentAsyncTask = nil
+                        callbacks.onReplace(translated)
+                        callbacks.onComplete(translated, "苹果本机翻译", elapsed)
+                    }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    await MainActor.run {
+                        guard self.currentTaskID == taskID else { return }
+                        self.currentAsyncTask = nil
+                        if Self.hasExternalAppleTranslatorBinary {
+                            self.runTranslatorScript(text: text, enginePref: .apple, taskID: taskID, callbacks: callbacks)
+                        } else {
+                            callbacks.onError("苹果本机翻译不可用（请确认已在系统设置 → 通用 → 语言与地区 → 翻译语言中下载中/英离线语言包）：\(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+            return
+        }
+        runTranslatorScript(text: text, enginePref: .apple, taskID: taskID, callbacks: callbacks)
     }
 
     private func runTranslatorScript(
