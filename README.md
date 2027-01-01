@@ -9,10 +9,15 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/JokesLin/quickbar/actions/workflows/ci.yml"><img src="https://github.com/JokesLin/quickbar/actions/workflows/ci.yml/badge.svg" alt="macOS CI" /></a>
   <img src="https://img.shields.io/badge/macOS-13.0%2B-007AFF?style=flat-square&logo=apple" alt="macOS 13+" />
   <img src="https://img.shields.io/badge/Swift-Native%20AppKit-F05138?style=flat-square&logo=swift" alt="Swift AppKit" />
-  <img src="https://img.shields.io/badge/Binary-~570KB-34C759?style=flat-square" alt="Binary ~570KB" />
+  <img src="https://img.shields.io/badge/Binary-~600KB-34C759?style=flat-square" alt="Binary ~600KB" />
   <img src="https://img.shields.io/badge/License-MIT-5856D6?style=flat-square" alt="MIT License" />
+</p>
+
+<p align="center">
+  <strong>简体中文</strong> · <a href="./README_EN.md">English</a>
 </p>
 
 ---
@@ -23,7 +28,7 @@
 
 | 对比维度 | 传统 Electron AI 客户端 | QuickBar（原生 Swift / AppKit） |
 | :--- | :--- | :--- |
-| 安装包 / 二进制体积 | 300 MB – 600 MB+ | **~570 KB** 原生二进制 |
+| 安装包 / 二进制体积 | 300 MB – 600 MB+ | **~600 KB** 原生二进制 |
 | 常驻后台内存 | 500 MB – 1.5 GB+ | **~30–50 MB**，空闲 `0% CPU` |
 | 窗口焦点影响 | 经常抢占前台焦点，打断阅读/写作 | `.nonactivatingPanel` **全程不抢焦点** |
 | 剪贴板保护 | 部分工具直接覆写系统剪贴板 | **AX 静默取词优先**，兜底时**无损快照并还原** |
@@ -32,9 +37,10 @@
 ## 核心特性
 
 - **划选松手自动浮出**：拖选或双击/三击选中文本，鼠标旁即时弹出毛玻璃工具条；内置非文本控件过滤与应用黑名单防误触，也支持 `Option + D` 全局快捷键呼出。
-- **双路高效引擎**：
-  - **翻译**：内置零依赖必应翻译脚本（若本机有苹果离线翻译组件自动兜底），亚秒级返回；卡片底部可一键切换 **「AI精译」**。
-  - **总结 / 解释**：直接调用本机 `doubao` CLI 原生二进制流式输出，支持在设置里切换模型（豆包 2.1 Lite / 豆包 2.2 Turbo / DeepSeek / Qwen / Kimi / GLM）与思考强度，并支持**闲置自动回收 CLI 内存**。
+- **双模式 AI 后端 + 亚秒级翻译**：
+  - **翻译**：内置零依赖必应在线翻译脚本，亚秒级返回；卡片底部可一键切换 **「AI精译」**。
+  - **OpenAI 兼容 HTTP API（v1.2.0 新增）**：原生 `URLSession` SSE 流式输出，内置 **DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama** 一键预设，也可直连自定义接口或本机代理（如 [workbuddy-to-dsh](https://github.com/JokesLin/workbuddy-to-dsh)），配置文件自动设为 `0600` 权限保护 API Key。
+  - **豆包 CLI（可选免配 Key）**：保留对本机 `doubao` CLI 原生二进制流式调用的支持，可按需切换模型与思考强度并自动回收闲置内存。
 - **完整本地历史管理**：自动记录每次翻译、总结、解释结果（`~/.config/quickbar/history.json`），支持关键词搜索、按类型筛选、查看原文与结果、一键复制、单条删除、导出 Markdown 与清空。
 - **随时可找回入口**：支持顶部菜单栏快捷图标（一键打开设置/历史或暂停划词），即使关闭菜单栏图标，仍可在「访达 → 应用程序」或聚焦搜索打开 `QuickBar` 唤出设置窗口。
 
@@ -42,13 +48,15 @@
 
 - macOS 13.0+（Apple Silicon / Intel 均可）
 - 系统自带 `swiftc`（Xcode Command Line Tools）与 `python3`
-- 可选：已安装并登录 [豆包 CLI](https://www.doubao.com/)（用于驱动「总结」「解释」与「AI精译」；未安装时「翻译」功能依然开箱即用）
+- AI 后端二选一（未配置时「必应翻译」依然开箱即用）：
+  - **方式 A（推荐）**：任意 OpenAI 兼容 API（DeepSeek / OpenAI / OpenRouter / 火山方舟 / 本机 Ollama 等）
+  - **方式 B**：本机安装并登录 [豆包 CLI](https://www.doubao.com/)
 
 ## 快速安装
 
 ### 方式一：下载预编译包（推荐，Apple Silicon）
 
-前往 [Releases](https://github.com/JokesLin/quickbar/releases) 下载最新的 `QuickBar-v1.1.0-macOS-arm64.zip`，解压后将 `QuickBar.app` 拖入 `/Applications/`。
+前往 [Releases](https://github.com/JokesLin/quickbar/releases) 下载最新的 `QuickBar-v*.zip`，解压后将 `QuickBar.app` 拖入 `/Applications/`。
 
 > 首次打开若 macOS 提示“无法验证开发者”（本地自签名开源构建），在终端执行一次：
 > ```bash
@@ -65,12 +73,34 @@ cd quickbar
 bash scripts/build.sh --install-agent
 ```
 
+### 方式三：Homebrew Cask
+
+```bash
+brew tap JokesLin/tap
+brew install --cask quickbar
+```
+
 ## 首次使用（仅需授权一次）
 
 1. 打开 `QuickBar`（点击顶部菜单栏图标或双击 `/Applications/QuickBar.app`）；
 2. 点击设置窗口顶部的 **「去系统设置授权」**；
 3. 在「系统设置 → 隐私与安全性 → 辅助功能」中添加并勾选 **`QuickBar`**；
-4. 点击 **「刷新」** 显示「已授权 ✓」后，即可在 Zotero、Edge、Safari、Cursor、备忘录等任意应用中划词使用。
+4. 如需使用 OpenAI 兼容 API，切到 **「引擎与提示词」** → 将 **AI 引擎来源** 改为 **OpenAI 兼容 HTTP API**，选一个预设并填入 API Key（本机 Ollama 可留空）；
+5. 回到「常规与外观」点击 **「刷新」** 显示「已授权 ✓」后，即可在 Zotero、Edge、Safari、Cursor、备忘录等任意应用中划词使用。
+
+## 开发与测试
+
+```bash
+# 运行 Python 翻译脚本单测
+/usr/bin/python3 -m unittest discover -s tests -v
+
+# 编译并运行 Swift 核心单测（零 Xcode 依赖）
+mkdir -p build
+swiftc -O -parse-as-library -framework AppKit -framework Foundation \
+  Sources/Config.swift Sources/HistoryStore.swift Sources/Engines.swift \
+  tests/QuickBarCoreTests.swift -o build/QuickBarCoreTests
+./build/QuickBarCoreTests
+```
 
 ## 卸载
 
@@ -86,32 +116,38 @@ bash scripts/uninstall.sh
 quickbar/
 ├── Sources/
 │   ├── AppMain.swift         # 全局鼠标/快捷键监听、菜单栏入口与任务编排
-│   ├── Config.swift          # 配置持久化、深浅色主题与 LaunchAgent 控制
+│   ├── Config.swift          # 配置持久化（0600）、OpenAI 预设、主题与 LaunchAgent 控制
 │   ├── HistoryStore.swift    # 本地历史记录存储、检索与 Markdown 导出
 │   ├── TextCapture.swift     # AX 静默取词与无损剪贴板快照兜底
-│   ├── Engines.swift         # 必应翻译脚本与豆包 CLI 流式调度及内存回收
+│   ├── Engines.swift         # 必应翻译、OpenAI SSE 流式客户端与豆包 CLI 调度
 │   ├── FloatingPanel.swift   # 无焦点毛玻璃胶囊工具条与可展开结果卡片
 │   └── SettingsWindow.swift  # 三标签页原生设置与历史管理窗口
 ├── Resources/
 │   ├── Info.plist
 │   ├── AppIcon.icns          # 全尺寸 macOS 原生应用图标
 │   └── translator.py         # 内置零依赖必应翻译脚本
-├── assets/
-│   └── AppIcon.png
+├── tests/
+│   ├── QuickBarCoreTests.swift
+│   └── test_translator.py
+├── .github/workflows/
+│   ├── ci.yml                # macOS CI 编译、签名与双语单测
+│   └── release.yml           # Tag 自动打包与 GitHub Release 发布
 ├── scripts/
 │   ├── build.sh              # 一键编译、签名、打包与安装 LaunchAgent
 │   ├── generate_icon.swift   # 矢量应用图标生成脚本
 │   └── uninstall.sh          # 一键卸载脚本
 ├── LICENSE
-└── README.md
+├── README.md
+└── README_EN.md
 ```
 
 ## 参与贡献
 
 欢迎提交 Issue 或 Pull Request！后续路线图方向：
-- [ ] 支持直连任意 OpenAI 兼容 HTTP API（火山方舟 / DeepSeek / OpenRouter 等）
+- [x] 支持直连任意 OpenAI 兼容 HTTP API（DeepSeek / OpenAI / 火山方舟 / OpenRouter / 本机 Ollama）
+- [x] macOS CI 自动化构建、核心单元测试与 Tag 自动发布
 - [ ] 支持自定义快捷键组合与自定义按钮动作
-- [ ] 支持 Homebrew Cask 一键安装
+- [ ] 支持 macOS 15+ 原生 Apple Translation 离线框架
 
 ## 同作者原生 macOS 工具
 

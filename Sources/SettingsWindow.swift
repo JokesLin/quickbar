@@ -34,9 +34,16 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
 
     // 页 2：引擎与提示词
     private var translateEnginePop: NSPopUpButton!
+    private var aiProviderPop: NSPopUpButton!
+    private var doubaoGroupView: NSView!
+    private var openaiGroupView: NSView!
     private var modelPop: NSPopUpButton!
     private var effortPop: NSPopUpButton!
     private var recyclePop: NSPopUpButton!
+    private var openaiPresetPop: NSPopUpButton!
+    private var openaiBaseURLField: NSTextField!
+    private var openaiAPIKeyField: NSSecureTextField!
+    private var openaiModelField: NSTextField!
     private var summarizeTextView: NSTextView!
     private var explainTextView: NSTextView!
     private var excludedAppsField: NSTextField!
@@ -110,7 +117,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
 
     private func buildWindow() {
         let w: CGFloat = 640
-        let h: CGFloat = 556
+        let h: CGFloat = 596
         let win = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: w, height: h),
             styleMask: [.titled, .closable, .miniaturizable],
@@ -314,55 +321,109 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         let w = rect.width
         let h = rect.height
 
-        var y = h - 42
+        var y = h - 38
 
-        func addPopRow(_ title: String, pop: NSPopUpButton, width: CGFloat? = nil) {
+        func addPopRow(_ title: String, pop: NSPopUpButton, in parent: NSView, at rowY: CGFloat, width: CGFloat? = nil, action: Selector = #selector(handleControlChanged)) {
             let lbl = NSTextField(labelWithString: title)
             lbl.font = NSFont.systemFont(ofSize: 12.5)
             lbl.alignment = .right
-            lbl.frame = NSRect(x: 20, y: y + 3, width: 118, height: 18)
-            view.addSubview(lbl)
-            pop.frame = NSRect(x: 146, y: y, width: width ?? (w - 170), height: 24)
+            lbl.frame = NSRect(x: 20, y: rowY + 3, width: 118, height: 18)
+            parent.addSubview(lbl)
+            pop.frame = NSRect(x: 146, y: rowY, width: width ?? (w - 170), height: 24)
             pop.target = self
-            pop.action = #selector(handleControlChanged)
-            view.addSubview(pop)
-            y -= 34
+            pop.action = action
+            parent.addSubview(pop)
         }
 
         translateEnginePop = NSPopUpButton(frame: .zero, pullsDown: false)
+        let hasAppleOffline = ActionRunner.hasAppleOfflineTranslator
         for pref in TranslateEnginePref.allCases {
-            translateEnginePop.addItem(withTitle: pref.displayName)
+            let title = (pref == .apple && !hasAppleOffline)
+                ? "\(pref.displayName)（未检测到离线组件）"
+                : pref.displayName
+            translateEnginePop.addItem(withTitle: title)
         }
-        addPopRow("翻译默认引擎：", pop: translateEnginePop)
+        addPopRow("翻译默认引擎：", pop: translateEnginePop, in: view, at: y)
+        y -= 34
 
+        aiProviderPop = NSPopUpButton(frame: .zero, pullsDown: false)
+        for p in AIProvider.allCases {
+            aiProviderPop.addItem(withTitle: p.displayName)
+        }
+        addPopRow("AI 引擎来源：", pop: aiProviderPop, in: view, at: y, action: #selector(handleAIProviderChanged))
+
+        // 动态引擎配置区（y = h - 208 .. h - 80，高度 128）
+        let providerRect = NSRect(x: 0, y: h - 208, width: w, height: 128)
+        doubaoGroupView = NSView(frame: providerRect)
+        openaiGroupView = NSView(frame: providerRect)
+
+        // 豆包 CLI 控件组
         modelPop = NSPopUpButton(frame: .zero, pullsDown: false)
         for m in availableDoubaoModels {
             modelPop.addItem(withTitle: m.label)
         }
-        addPopRow("总结/解释模型：", pop: modelPop)
+        addPopRow("总结/解释模型：", pop: modelPop, in: doubaoGroupView, at: 98)
 
         effortPop = NSPopUpButton(frame: .zero, pullsDown: false)
         for (_, label) in effortChoices {
             effortPop.addItem(withTitle: label)
         }
-        addPopRow("AI 思考强度：", pop: effortPop)
+        addPopRow("AI 思考强度：", pop: effortPop, in: doubaoGroupView, at: 64)
 
-        let recycleRowY = y
         recyclePop = NSPopUpButton(frame: .zero, pullsDown: false)
         for (_, label) in recycleChoices {
             recyclePop.addItem(withTitle: label)
         }
-        addPopRow("CLI 内存回收：", pop: recyclePop, width: w - 278)
+        addPopRow("CLI 内存回收：", pop: recyclePop, in: doubaoGroupView, at: 30, width: w - 278)
 
         let recycleNowBtn = NSButton(title: "立即回收", target: self, action: #selector(handleRecycleNow))
         recycleNowBtn.bezelStyle = .rounded
-        recycleNowBtn.frame = NSRect(x: w - 122, y: recycleRowY - 1, width: 98, height: 26)
-        view.addSubview(recycleNowBtn)
+        recycleNowBtn.frame = NSRect(x: w - 122, y: 29, width: 98, height: 26)
+        doubaoGroupView.addSubview(recycleNowBtn)
 
-        let sep = NSBox(frame: NSRect(x: 24, y: y + 12, width: w - 48, height: 1))
+        let doubaoHint = NSTextField(labelWithString: "使用本机已登录的 doubao CLI 流式输出，免配 API Key。")
+        doubaoHint.font = NSFont.systemFont(ofSize: 11.5)
+        doubaoHint.textColor = .secondaryLabelColor
+        doubaoHint.frame = NSRect(x: 146, y: 4, width: w - 170, height: 16)
+        doubaoGroupView.addSubview(doubaoHint)
+
+        // OpenAI 兼容 API 控件组
+        openaiPresetPop = NSPopUpButton(frame: .zero, pullsDown: false)
+        for preset in availableOpenAIPresets {
+            openaiPresetPop.addItem(withTitle: preset.name)
+        }
+        addPopRow("快捷预设：", pop: openaiPresetPop, in: openaiGroupView, at: 98, action: #selector(handleOpenAIPresetChanged))
+
+        func addFieldRow(_ title: String, field: NSTextField, placeholder: String, at rowY: CGFloat) {
+            let lbl = NSTextField(labelWithString: title)
+            lbl.font = NSFont.systemFont(ofSize: 12.5)
+            lbl.alignment = .right
+            lbl.frame = NSRect(x: 20, y: rowY + 3, width: 118, height: 18)
+            openaiGroupView.addSubview(lbl)
+            field.frame = NSRect(x: 146, y: rowY, width: w - 170, height: 24)
+            field.font = NSFont.systemFont(ofSize: 12.5)
+            field.placeholderString = placeholder
+            field.target = self
+            field.action = #selector(handleManualSave)
+            openaiGroupView.addSubview(field)
+        }
+
+        openaiBaseURLField = NSTextField(frame: .zero)
+        addFieldRow("Base URL：", field: openaiBaseURLField, placeholder: "https://api.deepseek.com/v1", at: 66)
+
+        openaiAPIKeyField = NSSecureTextField(frame: .zero)
+        addFieldRow("API Key：", field: openaiAPIKeyField, placeholder: "sk-...（本机 Ollama 等无鉴权接口可留空）", at: 34)
+
+        openaiModelField = NSTextField(frame: .zero)
+        addFieldRow("模型名称：", field: openaiModelField, placeholder: "deepseek-chat / gpt-4o-mini / qwen2.5:7b", at: 2)
+
+        view.addSubview(doubaoGroupView)
+        view.addSubview(openaiGroupView)
+
+        let sep = NSBox(frame: NSRect(x: 24, y: h - 216, width: w - 48, height: 1))
         sep.boxType = .separator
         view.addSubview(sep)
-        y -= 10
+        y = h - 238
 
         func addMultiLineEditor(_ title: String, height: CGFloat) -> NSTextView {
             let lbl = NSTextField(labelWithString: title)
@@ -392,8 +453,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
             return tv
         }
 
-        summarizeTextView = addMultiLineEditor("「总结」提示词：", height: 58)
-        explainTextView = addMultiLineEditor("「解释」提示词：", height: 58)
+        summarizeTextView = addMultiLineEditor("「总结」提示词：", height: 54)
+        explainTextView = addMultiLineEditor("「解释」提示词：", height: 54)
 
         let exLbl = NSTextField(labelWithString: "不自动弹出的应用（英文逗号分隔，可填应用名或 Bundle ID）：")
         exLbl.font = NSFont.systemFont(ofSize: 12, weight: .medium)
@@ -601,6 +662,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         if let idx = TranslateEnginePref.allCases.firstIndex(of: config.translateEngine) {
             translateEnginePop.selectItem(at: idx)
         }
+        if let pIdx = AIProvider.allCases.firstIndex(of: config.aiProvider) {
+            aiProviderPop.selectItem(at: pIdx)
+        } else {
+            aiProviderPop.selectItem(at: 0)
+        }
         if let mIdx = availableDoubaoModels.firstIndex(where: { $0.id == config.doubaoModel }) {
             modelPop.selectItem(at: mIdx)
         } else {
@@ -616,6 +682,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         } else {
             recyclePop.selectItem(at: 2)
         }
+
+        openaiBaseURLField.stringValue = config.openaiBaseURL
+        openaiAPIKeyField.stringValue = config.openaiAPIKey
+        openaiModelField.stringValue = config.openaiModel
+        syncOpenAIPresetSelection()
+        updateProviderVisibility()
 
         summarizeTextView.string = config.summarizePrompt
         explainTextView.string = config.explainPrompt
@@ -660,6 +732,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         if tIdx >= 0 && tIdx < TranslateEnginePref.allCases.count {
             config.translateEngine = TranslateEnginePref.allCases[tIdx]
         }
+        let pIdx = aiProviderPop.indexOfSelectedItem
+        if pIdx >= 0 && pIdx < AIProvider.allCases.count {
+            config.aiProvider = AIProvider.allCases[pIdx]
+        }
         let mIdx = modelPop.indexOfSelectedItem
         if mIdx >= 0 && mIdx < availableDoubaoModels.count {
             config.doubaoModel = availableDoubaoModels[mIdx].id
@@ -672,6 +748,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
         if rIdx >= 0 && rIdx < recycleChoices.count {
             config.cliIdleRecycleMinutes = recycleChoices[rIdx].0
         }
+
+        config.openaiBaseURL = openaiBaseURLField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        config.openaiAPIKey = openaiAPIKeyField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        config.openaiModel = openaiModelField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let sp = summarizeTextView.string.trimmingCharacters(in: .whitespacesAndNewlines)
         if !sp.isEmpty { config.summarizePrompt = sp }
@@ -821,6 +901,40 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
 
     @objc private func handleControlChanged() {
         applyAndSave(showHint: true)
+    }
+
+    @objc private func handleAIProviderChanged() {
+        updateProviderVisibility()
+        applyAndSave(showHint: true)
+    }
+
+    @objc private func handleOpenAIPresetChanged() {
+        let idx = openaiPresetPop.indexOfSelectedItem
+        guard idx >= 0 && idx < availableOpenAIPresets.count else { return }
+        let preset = availableOpenAIPresets[idx]
+        if !preset.baseURL.isEmpty {
+            openaiBaseURLField.stringValue = preset.baseURL
+        }
+        if !preset.model.isEmpty {
+            openaiModelField.stringValue = preset.model
+        }
+        applyAndSave(showHint: true)
+    }
+
+    private func updateProviderVisibility() {
+        let idx = aiProviderPop.indexOfSelectedItem
+        let provider: AIProvider = (idx >= 0 && idx < AIProvider.allCases.count) ? AIProvider.allCases[idx] : .doubaoCLI
+        doubaoGroupView.isHidden = (provider != .doubaoCLI)
+        openaiGroupView.isHidden = (provider != .openaiAPI)
+    }
+
+    private func syncOpenAIPresetSelection() {
+        let currentURL = config.openaiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let idx = availableOpenAIPresets.firstIndex(where: { !$0.baseURL.isEmpty && $0.baseURL.lowercased() == currentURL }) {
+            openaiPresetPop.selectItem(at: idx)
+        } else {
+            openaiPresetPop.selectItem(at: max(0, availableOpenAIPresets.count - 1))
+        }
     }
 
     @objc private func handleAppearanceChanged() {

@@ -427,10 +427,10 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
             switch translatePref {
             case .auto: initialLabel = "必应翻译"
             case .apple: initialLabel = "苹果离线翻译"
-            case .cli: initialLabel = "\(config.modelDisplayName) · AI精译"
+            case .cli: initialLabel = "\(config.activeAIEngineDisplayName) · AI精译"
             }
         } else {
-            initialLabel = config.modelDisplayName
+            initialLabel = config.activeAIEngineDisplayName
         }
 
         panelController.applyAppearance(config.appearance)

@@ -450,7 +450,7 @@ final class QuickBarPanelController {
             frame: NSRect(x: 72, y: 5, width: 64, height: 28),
             title: "总结",
             symbolName: QuickAction.summarize.symbolName,
-            tooltip: "用豆包 CLI 总结要点"
+            tooltip: "用 AI 总结要点"
         )
         barSummarizeBtn.onClick = { [weak self] in self?.onSelectAction?(.summarize) }
 
@@ -458,7 +458,7 @@ final class QuickBarPanelController {
             frame: NSRect(x: 138, y: 5, width: 64, height: 28),
             title: "解释",
             symbolName: QuickAction.explain.symbolName,
-            tooltip: "用豆包 CLI 通俗解释"
+            tooltip: "用 AI 通俗解释"
         )
         barExplainBtn.onClick = { [weak self] in self?.onSelectAction?(.explain) }
 

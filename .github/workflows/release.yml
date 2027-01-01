@@ -1,0 +1,72 @@
+name: Release QuickBar
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v1.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release metadata
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "arch=$(uname -m)" >> "$GITHUB_OUTPUT"
+
+      - name: Run test suite
+        run: |
+          /usr/bin/python3 -m unittest discover -s tests -v
+          mkdir -p build
+          swiftc -O -parse-as-library \
+            -framework AppKit \
+            -framework Foundation \
+            Sources/Config.swift \
+            Sources/HistoryStore.swift \
+            Sources/Engines.swift \
+            tests/QuickBarCoreTests.swift \
+            -o build/QuickBarCoreTests
+          ./build/QuickBarCoreTests
+
+      - name: Build and package QuickBar.app
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          ARCH="${{ steps.meta.outputs.arch }}"
+          QUICKBAR_APP_PATH="$PWD/build/QuickBar.app" bash scripts/build.sh
+          codesign --verify --deep --strict "$PWD/build/QuickBar.app"
+          ZIP="QuickBar-${TAG}-macOS-${ARCH}.zip"
+          ditto -c -k --sequesterRsrc --keepParent "$PWD/build/QuickBar.app" "$ZIP"
+          shasum -a 256 "$ZIP" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "zip=${ZIP}" >> "$GITHUB_ENV"
+
+      - name: Upload assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG" "$ZIP" SHA256SUMS.txt \
+              --title "$TAG" \
+              --generate-notes
+          fi

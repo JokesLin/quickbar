@@ -1,0 +1,39 @@
+name: macOS CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Python translator unit tests
+        run: |
+          /usr/bin/python3 -m py_compile Resources/translator.py tests/test_translator.py
+          /usr/bin/python3 -m unittest discover -s tests -v
+
+      - name: Compile and run Swift core unit tests
+        run: |
+          mkdir -p build
+          swiftc -O -parse-as-library \
+            -framework AppKit \
+            -framework Foundation \
+            Sources/Config.swift \
+            Sources/HistoryStore.swift \
+            Sources/Engines.swift \
+            tests/QuickBarCoreTests.swift \
+            -o build/QuickBarCoreTests
+          ./build/QuickBarCoreTests
+
+      - name: Build QuickBar.app and verify signature
+        run: |
+          chmod +x scripts/*.sh
+          QUICKBAR_APP_PATH="$PWD/build/QuickBar.app" bash scripts/build.sh
+          codesign --verify --deep --strict "$PWD/build/QuickBar.app"
+          plutil -lint "$PWD/build/QuickBar.app/Contents/Info.plist"

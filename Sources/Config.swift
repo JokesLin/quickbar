@@ -30,12 +30,39 @@ enum TranslateEnginePref: String, Codable, CaseIterable {
 
     var displayName: String {
         switch self {
-        case .auto: return "必应在线（本机离线兜底）"
+        case .auto: return "必应在线（自动兜底）"
         case .apple: return "仅苹果本机离线"
-        case .cli: return "豆包 CLI 精译"
+        case .cli: return "AI 精译（跟随当前 AI 引擎）"
         }
     }
 }
+
+enum AIProvider: String, Codable, CaseIterable {
+    case doubaoCLI = "doubao_cli"
+    case openaiAPI = "openai_api"
+
+    var displayName: String {
+        switch self {
+        case .doubaoCLI: return "豆包 CLI（本机免配 Key）"
+        case .openaiAPI: return "OpenAI 兼容 HTTP API（DeepSeek / 方舟 / Ollama 等）"
+        }
+    }
+}
+
+struct OpenAIPreset: Equatable {
+    let name: String
+    let baseURL: String
+    let model: String
+}
+
+let availableOpenAIPresets: [OpenAIPreset] = [
+    OpenAIPreset(name: "DeepSeek 官方", baseURL: "https://api.deepseek.com/v1", model: "deepseek-chat"),
+    OpenAIPreset(name: "OpenAI 官方", baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini"),
+    OpenAIPreset(name: "OpenRouter", baseURL: "https://openrouter.ai/api/v1", model: "deepseek/deepseek-chat"),
+    OpenAIPreset(name: "火山方舟（Ark）", baseURL: "https://ark.cn-beijing.volces.com/api/v3", model: "doubao-1-5-lite-32k-250115"),
+    OpenAIPreset(name: "本机 Ollama（免 Key）", baseURL: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b"),
+    OpenAIPreset(name: "自定义接口", baseURL: "", model: ""),
+]
 
 enum QuickAction: String, Codable, CaseIterable {
     case translate = "translate"
@@ -82,6 +109,10 @@ struct QuickBarConfig: Codable {
     var enableHistory: Bool = true
     var maxHistoryCount: Int = 200
     var translateEngine: TranslateEnginePref = .auto
+    var aiProvider: AIProvider = .doubaoCLI
+    var openaiBaseURL: String = "https://api.deepseek.com/v1"
+    var openaiAPIKey: String = ""
+    var openaiModel: String = "deepseek-chat"
     var doubaoModel: String = "seed-lite-7b"
     var doubaoEffort: String = "low"
     var cliIdleRecycleMinutes: Int = 10
@@ -98,7 +129,8 @@ struct QuickBarConfig: Codable {
     enum CodingKeys: String, CodingKey {
         case autoPopupOnSelection, clipboardFallback, enableHotkey, showMenuBarIcon
         case appearance, enableHistory, maxHistoryCount
-        case translateEngine, doubaoModel, doubaoEffort, cliIdleRecycleMinutes
+        case translateEngine, aiProvider, openaiBaseURL, openaiAPIKey, openaiModel
+        case doubaoModel, doubaoEffort, cliIdleRecycleMinutes
         case excludedApps, summarizePrompt, explainPrompt
     }
 
@@ -115,6 +147,10 @@ struct QuickBarConfig: Codable {
         enableHistory = try c.decodeIfPresent(Bool.self, forKey: .enableHistory) ?? def.enableHistory
         maxHistoryCount = try c.decodeIfPresent(Int.self, forKey: .maxHistoryCount) ?? def.maxHistoryCount
         translateEngine = try c.decodeIfPresent(TranslateEnginePref.self, forKey: .translateEngine) ?? def.translateEngine
+        aiProvider = try c.decodeIfPresent(AIProvider.self, forKey: .aiProvider) ?? def.aiProvider
+        openaiBaseURL = try c.decodeIfPresent(String.self, forKey: .openaiBaseURL) ?? def.openaiBaseURL
+        openaiAPIKey = try c.decodeIfPresent(String.self, forKey: .openaiAPIKey) ?? def.openaiAPIKey
+        openaiModel = try c.decodeIfPresent(String.self, forKey: .openaiModel) ?? def.openaiModel
         doubaoModel = try c.decodeIfPresent(String.self, forKey: .doubaoModel) ?? def.doubaoModel
         doubaoEffort = try c.decodeIfPresent(String.self, forKey: .doubaoEffort) ?? def.doubaoEffort
         cliIdleRecycleMinutes = try c.decodeIfPresent(Int.self, forKey: .cliIdleRecycleMinutes) ?? def.cliIdleRecycleMinutes
@@ -158,6 +194,7 @@ struct QuickBarConfig: Codable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         if let data = try? encoder.encode(self) {
             try? data.write(to: url, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
         }
     }
 
@@ -166,6 +203,16 @@ struct QuickBarConfig: Codable {
             return found.label.components(separatedBy: "（").first ?? found.label
         }
         return doubaoModel
+    }
+
+    var activeAIEngineDisplayName: String {
+        switch aiProvider {
+        case .doubaoCLI:
+            return modelDisplayName
+        case .openaiAPI:
+            let trimmed = openaiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? "OpenAI API" : trimmed
+        }
     }
 
     func isAppExcluded(bundleID: String?, appName: String?) -> Bool {

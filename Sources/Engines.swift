@@ -8,26 +8,135 @@ struct EngineCallbacks: Sendable {
     let onError: @MainActor @Sendable (String) -> Void
 }
 
+enum OpenAISSEEvent: Equatable {
+    case delta(String)
+    case fullMessage(String)
+    case done
+    case error(String)
+    case ignore
+}
+
+enum OpenAISSEParser {
+    /// Normalize user-provided Base URL to a concrete `/chat/completions` endpoint.
+    static func chatCompletionsURL(baseURL: String) -> URL? {
+        var trimmed = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        while trimmed.hasSuffix("/") {
+            trimmed.removeLast()
+        }
+        if !trimmed.hasSuffix("/chat/completions") {
+            trimmed += "/chat/completions"
+        }
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host != nil
+        else {
+            return nil
+        }
+        return url
+    }
+
+    static func parseLine(_ rawLine: String) -> OpenAISSEEvent {
+        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !line.isEmpty, !line.hasPrefix(":") else { return .ignore }
+        let payload: String
+        if line.hasPrefix("data:") {
+            payload = line.dropFirst(5).trimmingCharacters(in: .whitespaces)
+        } else if line.hasPrefix("{") {
+            payload = line
+        } else {
+            return .ignore
+        }
+        if payload == "[DONE]" {
+            return .done
+        }
+        guard let data = payload.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else {
+            return .ignore
+        }
+        if let err = obj["error"] as? [String: Any],
+           let msg = err["message"] as? String,
+           !msg.isEmpty
+        {
+            return .error(msg)
+        }
+        if let errStr = obj["error"] as? String, !errStr.isEmpty {
+            return .error(errStr)
+        }
+        if let choices = obj["choices"] as? [[String: Any]], let first = choices.first {
+            if let delta = first["delta"] as? [String: Any],
+               let content = delta["content"] as? String,
+               !content.isEmpty
+            {
+                return .delta(content)
+            }
+            if let message = first["message"] as? [String: Any],
+               let content = message["content"] as? String,
+               !content.isEmpty
+            {
+                return .fullMessage(content)
+            }
+        }
+        return .ignore
+    }
+
+    static func extractErrorMessage(from body: String) -> String? {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let data = trimmed.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        {
+            if let err = obj["error"] as? [String: Any], let msg = err["message"] as? String, !msg.isEmpty {
+                return msg
+            }
+            if let msg = obj["message"] as? String, !msg.isEmpty {
+                return msg
+            }
+            if let errStr = obj["error"] as? String, !errStr.isEmpty {
+                return errStr
+            }
+        }
+        return String(trimmed.prefix(200))
+    }
+}
+
 @MainActor
 final class ActionRunner {
     private var currentProcess: Process?
+    private var currentAsyncTask: Task<Void, Never>?
     private var currentTaskID: UUID?
     private var recycleTimer: Timer?
 
-    /// 优先复用用户本机划词翻译服务（可带苹果离线兜底），否则回退到 App 内置 translator.py
-    private static var translatorScriptPath: String? {
-        let userService = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent("Library/Services/划词翻译.workflow/Contents/Resources/translator.py")
-            .path
-        if FileManager.default.fileExists(atPath: userService) {
-            return userService
+    /// 优先使用 App 内置 translator.py；仅当本机存在带苹果离线组件的快捷服务时才自动复用它
+    static var translatorScriptPath: String? {
+        let userDir = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Services/划词翻译.workflow/Contents/Resources")
+        let userScript = userDir.appendingPathComponent("translator.py").path
+        let userAppleBin = userDir.appendingPathComponent("translator_apple").path
+        if FileManager.default.fileExists(atPath: userScript)
+            && FileManager.default.isExecutableFile(atPath: userAppleBin)
+        {
+            return userScript
         }
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("translator.py").path,
            FileManager.default.fileExists(atPath: bundled)
         {
             return bundled
         }
+        if FileManager.default.fileExists(atPath: userScript) {
+            return userScript
+        }
         return nil
+    }
+
+    /// 检查当前 translator.py 同目录是否存在可用的苹果本机离线翻译辅助组件
+    static var hasAppleOfflineTranslator: Bool {
+        guard let scriptPath = translatorScriptPath else { return false }
+        let dir = URL(fileURLWithPath: scriptPath).deletingLastPathComponent()
+        let bin = dir.appendingPathComponent("translator_apple").path
+        return FileManager.default.isExecutableFile(atPath: bin)
     }
 
     private static var nativeDoubaoBinaryPath: String {
@@ -48,6 +157,8 @@ final class ActionRunner {
 
     func cancelCurrent() {
         currentTaskID = nil
+        currentAsyncTask?.cancel()
+        currentAsyncTask = nil
         if let proc = currentProcess, proc.isRunning {
             proc.terminate()
         }
@@ -69,9 +180,9 @@ final class ActionRunner {
             let pref = overrideTranslateEngine ?? config.translateEngine
             if pref == .cli {
                 let prompt = makeTranslatePrompt(for: text)
-                runDoubaoCLI(
+                runAI(
                     prompt: prompt,
-                    engineLabel: "\(config.modelDisplayName) · AI精译",
+                    engineLabel: "\(config.activeAIEngineDisplayName) · AI精译",
                     config: config,
                     taskID: taskID,
                     callbacks: callbacks
@@ -87,9 +198,36 @@ final class ActionRunner {
         } else {
             let instruction = (action == .summarize) ? config.summarizePrompt : config.explainPrompt
             let prompt = "\(instruction)\n\n\(text)"
+            runAI(
+                prompt: prompt,
+                engineLabel: config.activeAIEngineDisplayName,
+                config: config,
+                taskID: taskID,
+                callbacks: callbacks
+            )
+        }
+    }
+
+    private func runAI(
+        prompt: String,
+        engineLabel: String,
+        config: QuickBarConfig,
+        taskID: UUID,
+        callbacks: EngineCallbacks
+    ) {
+        switch config.aiProvider {
+        case .openaiAPI:
+            runOpenAIAPI(
+                prompt: prompt,
+                engineLabel: engineLabel,
+                config: config,
+                taskID: taskID,
+                callbacks: callbacks
+            )
+        case .doubaoCLI:
             runDoubaoCLI(
                 prompt: prompt,
-                engineLabel: config.modelDisplayName,
+                engineLabel: engineLabel,
                 config: config,
                 taskID: taskID,
                 callbacks: callbacks
@@ -114,7 +252,11 @@ final class ActionRunner {
         callbacks: EngineCallbacks
     ) {
         guard let scriptPath = Self.translatorScriptPath else {
-            callbacks.onError("未找到本机翻译脚本（translator.py），可在设置中将翻译引擎切换为「豆包 CLI 精译」。")
+            callbacks.onError("未找到本机翻译脚本（translator.py），可在设置中将翻译引擎切换为「AI 精译」。")
+            return
+        }
+        if enginePref == .apple && !Self.hasAppleOfflineTranslator {
+            callbacks.onError("当前未安装苹果离线翻译组件（translator_apple），请在设置中改用「必应在线」或「AI 精译」。")
             return
         }
 
@@ -183,6 +325,151 @@ final class ActionRunner {
         }
     }
 
+    private func runOpenAIAPI(
+        prompt: String,
+        engineLabel: String,
+        config: QuickBarConfig,
+        taskID: UUID,
+        callbacks: EngineCallbacks
+    ) {
+        guard let url = OpenAISSEParser.chatCompletionsURL(baseURL: config.openaiBaseURL) else {
+            callbacks.onError("OpenAI 兼容接口地址无效，请在「设置 → 引擎与提示词」填写正确的 Base URL（如 https://api.deepseek.com/v1）。")
+            return
+        }
+        let model = config.openaiModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !model.isEmpty else {
+            callbacks.onError("未填写模型名称，请在「设置 → 引擎与提示词」填写模型名（如 deepseek-chat）。")
+            return
+        }
+        let apiKey = config.openaiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let isLocalhost = (url.host == "127.0.0.1" || url.host == "localhost" || url.host == "::1")
+        if apiKey.isEmpty && !isLocalhost {
+            callbacks.onError("未填写 API Key，请在「设置 → 引擎与提示词」填入对应平台的 Key（本机 Ollama 等本地接口可留空）。")
+            return
+        }
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 90
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if !apiKey.isEmpty {
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        }
+
+        let payload: [String: Any] = [
+            "model": model,
+            "stream": true,
+            "messages": [
+                ["role": "user", "content": prompt]
+            ],
+        ]
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+            callbacks.onError("无法序列化 API 请求体。")
+            return
+        }
+        request.httpBody = bodyData
+
+        callbacks.onStart(engineLabel)
+        let startedAt = Date()
+
+        currentAsyncTask = Task {
+            do {
+                let (bytes, response) = try await URLSession.shared.bytes(for: request)
+                guard let http = response as? HTTPURLResponse else {
+                    throw URLError(.badServerResponse)
+                }
+
+                if !(200...299).contains(http.statusCode) {
+                    var errChunks: [String] = []
+                    for try await line in bytes.lines {
+                        errChunks.append(line)
+                        if errChunks.count >= 40 { break }
+                    }
+                    let rawBody = errChunks.joined(separator: "\n")
+                    let detail = OpenAISSEParser.extractErrorMessage(from: rawBody) ?? "请求被拒绝"
+                    await MainActor.run {
+                        guard self.currentTaskID == taskID else { return }
+                        self.currentAsyncTask = nil
+                        callbacks.onError("API 错误（HTTP \(http.statusCode)）：\(detail)")
+                    }
+                    return
+                }
+
+                var accumulated = ""
+                var receivedAnyDelta = false
+                var finalFullText: String?
+                var reportedError: String?
+                var rawLines: [String] = []
+
+                for try await line in bytes.lines {
+                    if Task.isCancelled { return }
+                    let event = OpenAISSEParser.parseLine(line)
+                    switch event {
+                    case .delta(let chunk):
+                        receivedAnyDelta = true
+                        accumulated += chunk
+                        await MainActor.run {
+                            guard self.currentTaskID == taskID else { return }
+                            callbacks.onDelta(chunk)
+                        }
+                    case .fullMessage(let full):
+                        finalFullText = full
+                    case .error(let msg):
+                        reportedError = msg
+                    case .done:
+                        break
+                    case .ignore:
+                        if rawLines.count < 80 {
+                            rawLines.append(line)
+                        }
+                    }
+                    if case .done = event { break }
+                }
+
+                if !receivedAnyDelta && finalFullText == nil && reportedError == nil && !rawLines.isEmpty {
+                    let joined = rawLines.joined(separator: "\n")
+                    if case .fullMessage(let full) = OpenAISSEParser.parseLine(joined) {
+                        finalFullText = full
+                    } else if let err = OpenAISSEParser.extractErrorMessage(from: joined) {
+                        reportedError = err
+                    }
+                }
+
+                let elapsed = Date().timeIntervalSince(startedAt)
+                await MainActor.run {
+                    guard self.currentTaskID == taskID else { return }
+                    self.currentAsyncTask = nil
+                    if let err = reportedError {
+                        callbacks.onError("API 返回错误：\(err)")
+                        return
+                    }
+                    let finalResult = (finalFullText?.isEmpty == false) ? finalFullText! : accumulated
+                    if !finalResult.isEmpty {
+                        if !receivedAnyDelta {
+                            callbacks.onReplace(finalResult)
+                        }
+                        callbacks.onComplete(finalResult, engineLabel, elapsed)
+                    } else {
+                        callbacks.onError("API 未返回有效文本，请检查 Base URL 与模型名是否正确。")
+                    }
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                let nsErr = error as NSError
+                if nsErr.domain == NSURLErrorDomain && nsErr.code == NSURLErrorCancelled {
+                    return
+                }
+                await MainActor.run {
+                    guard self.currentTaskID == taskID else { return }
+                    self.currentAsyncTask = nil
+                    callbacks.onError("API 请求失败：\(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
     private func runDoubaoCLI(
         prompt: String,
         engineLabel: String,
@@ -192,7 +479,7 @@ final class ActionRunner {
     ) {
         let binPath = Self.nativeDoubaoBinaryPath
         guard FileManager.default.isExecutableFile(atPath: binPath) else {
-            callbacks.onError("未找到豆包 CLI（请先安装并执行 doubao login 登录）。")
+            callbacks.onError("未找到豆包 CLI（请先执行 doubao login 登录，或在设置中切换为「OpenAI 兼容 HTTP API」）。")
             return
         }
 
