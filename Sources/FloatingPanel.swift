@@ -735,6 +735,11 @@ final class QuickBarPanelController {
         startLoadingTimer(engineLabel: engineLabel)
     }
 
+    func updateStatusLabel(_ text: String) {
+        guard mode == .result, isStreaming, rawResultText.isEmpty else { return }
+        statusLabel.stringValue = text
+    }
+
     func appendDelta(_ chunk: String) {
         guard mode == .result else { return }
         stopLoadingTimer()

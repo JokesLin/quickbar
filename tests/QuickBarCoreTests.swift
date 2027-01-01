@@ -109,6 +109,12 @@ enum QuickBarCoreTests {
         let deltaLine = #"data: {"choices":[{"delta":{"content":"你好，"}}]}"#
         checkEqual(OpenAISSEParser.parseLine(deltaLine), .delta("你好，"), "Parses SSE delta content")
 
+        let thinkingLine = #"data: {"choices":[{"delta":{"reasoning_content":"先分析问题"}}]}"#
+        checkEqual(OpenAISSEParser.parseLine(thinkingLine), .thinking, "Parses reasoning_content as thinking")
+
+        let arrayDeltaLine = #"data: {"choices":[{"delta":{"content":[{"type":"text","text":"分片A"},{"type":"text","text":"分片B"}]}}]}"#
+        checkEqual(OpenAISSEParser.parseLine(arrayDeltaLine), .delta("分片A分片B"), "Parses array-typed delta content")
+
         checkEqual(OpenAISSEParser.parseLine("data: [DONE]"), .done, "Parses [DONE] sentinel")
         checkEqual(OpenAISSEParser.parseLine(": keep-alive"), .ignore, "Ignores SSE comment")
         checkEqual(OpenAISSEParser.parseLine("   "), .ignore, "Ignores blank line")

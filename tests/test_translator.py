@@ -70,6 +70,20 @@ class TestTranslator(unittest.TestCase):
         self.assertEqual(payload["target"], "zh-Hans")
         self.assertEqual(payload["detected"], "en")
 
+    def test_split_chunks_respects_limit_and_boundaries(self) -> None:
+        long_text = ("第一句用于测试分段翻译能力。" * 40) + "\n" + ("Second sentence for chunking. " * 40)
+        chunks = translator.split_chunks(long_text, max_chars=200)
+        self.assertGreater(len(chunks), 2)
+        for ch in chunks:
+            self.assertLessEqual(len(ch), 200)
+        self.assertIn("第一句", chunks[0])
+        self.assertIn("Second sentence", chunks[-1])
+
+    def test_parse_bing_token_malformed_html_raises_clean_runtime_error(self) -> None:
+        with self.assertRaises(RuntimeError) as ctx:
+            translator.parse_bing_token("<html><body>captcha page</body></html>")
+        self.assertIn("令牌", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

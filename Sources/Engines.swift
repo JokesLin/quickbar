@@ -10,6 +10,7 @@ struct EngineCallbacks: Sendable {
 
 enum OpenAISSEEvent: Equatable {
     case delta(String)
+    case thinking
     case fullMessage(String)
     case done
     case error(String)
@@ -66,20 +67,36 @@ enum OpenAISSEParser {
             return .error(errStr)
         }
         if let choices = obj["choices"] as? [[String: Any]], let first = choices.first {
-            if let delta = first["delta"] as? [String: Any],
-               let content = delta["content"] as? String,
-               !content.isEmpty
-            {
-                return .delta(content)
+            if let delta = first["delta"] as? [String: Any] {
+                if let text = extractContentText(delta["content"]), !text.isEmpty {
+                    return .delta(text)
+                }
+                if let reasoning = delta["reasoning_content"] as? String, !reasoning.isEmpty {
+                    return .thinking
+                }
             }
             if let message = first["message"] as? [String: Any],
-               let content = message["content"] as? String,
-               !content.isEmpty
+               let text = extractContentText(message["content"]),
+               !text.isEmpty
             {
-                return .fullMessage(content)
+                return .fullMessage(text)
             }
         }
         return .ignore
+    }
+
+    private static func extractContentText(_ raw: Any?) -> String? {
+        if let str = raw as? String {
+            return str
+        }
+        if let parts = raw as? [[String: Any]] {
+            let joined = parts.compactMap { part -> String? in
+                if let txt = part["text"] as? String { return txt }
+                return nil
+            }.joined()
+            return joined.isEmpty ? nil : joined
+        }
+        return nil
     }
 
     static func extractErrorMessage(from body: String) -> String? {
@@ -289,8 +306,16 @@ final class ActionRunner {
                 }
                 try? inPipe.fileHandleForWriting.close()
 
+                var errData = Data()
+                let errGroup = DispatchGroup()
+                errGroup.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    errData = Self.readCapped(errPipe.fileHandleForReading, maxBytes: 16 * 1024)
+                    errGroup.leave()
+                }
+
                 let outData = outPipe.fileHandleForReading.readDataToEndOfFile()
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                errGroup.wait()
                 proc.waitUntilExit()
                 let elapsed = Date().timeIntervalSince(startedAt)
 
@@ -413,6 +438,13 @@ final class ActionRunner {
                             guard self.currentTaskID == taskID else { return }
                             callbacks.onDelta(chunk)
                         }
+                    case .thinking:
+                        if !receivedAnyDelta {
+                            await MainActor.run {
+                                guard self.currentTaskID == taskID else { return }
+                                callbacks.onStart("\(engineLabel) · 深度思考中")
+                            }
+                        }
                     case .fullMessage(let full):
                         finalFullText = full
                     case .error(let msg):
@@ -517,6 +549,14 @@ final class ActionRunner {
                 }
                 try? inPipe.fileHandleForWriting.close()
 
+                var errData = Data()
+                let errGroup = DispatchGroup()
+                errGroup.enter()
+                DispatchQueue.global(qos: .utility).async {
+                    errData = Self.readCapped(errPipe.fileHandleForReading, maxBytes: 16 * 1024)
+                    errGroup.leave()
+                }
+
                 let handle = outPipe.fileHandleForReading
                 var buffer = Data()
                 var accumulated = ""
@@ -577,7 +617,7 @@ final class ActionRunner {
                     }
                 }
 
-                let errData = errPipe.fileHandleForReading.readDataToEndOfFile()
+                errGroup.wait()
                 proc.waitUntilExit()
                 let elapsed = Date().timeIntervalSince(startedAt)
 
@@ -615,6 +655,19 @@ final class ActionRunner {
                 }
             }
         }
+    }
+
+    private nonisolated static func readCapped(_ handle: FileHandle, maxBytes: Int) -> Data {
+        var collected = Data()
+        while true {
+            let chunk = handle.availableData
+            if chunk.isEmpty { break }
+            if collected.count < maxBytes {
+                let remaining = maxBytes - collected.count
+                collected.append(chunk.prefix(remaining))
+            }
+        }
+        return collected
     }
 
     func scheduleCLIRecycle(minutes: Int) {

@@ -103,6 +103,29 @@ let availableDoubaoModels: [ModelOption] = [
 enum KeychainStore {
     static let service = "com.local.quickbar.openai-api-key"
     static let account = "openai-api-key"
+    private static let cacheLock = NSLock()
+    private static var lastSyncedValue: String?
+
+    static func markSynced(_ value: String) {
+        cacheLock.lock()
+        lastSyncedValue = value
+        cacheLock.unlock()
+    }
+
+    static func syncIfChanged(_ secret: String, service: String = service, account: String = account) -> Bool {
+        let trimmed = secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        cacheLock.lock()
+        let unchanged = (lastSyncedValue == trimmed)
+        cacheLock.unlock()
+        if unchanged {
+            return true
+        }
+        let ok = write(trimmed, service: service, account: account)
+        if ok {
+            markSynced(trimmed)
+        }
+        return ok
+    }
 
     static func read(service: String = service, account: String = account) -> String? {
         let p = Process()
@@ -250,6 +273,9 @@ struct QuickBarConfig: Codable {
             var cfg = QuickBarConfig.defaultConfig
             if let kcKey = KeychainStore.read() {
                 cfg.openaiAPIKey = kcKey
+                KeychainStore.markSynced(kcKey)
+            } else {
+                KeychainStore.markSynced("")
             }
             cfg.save()
             return cfg
@@ -259,10 +285,14 @@ struct QuickBarConfig: Codable {
             if !diskKey.isEmpty {
                 // 自动将旧版本明文 API Key 迁移到 macOS 系统钥匙串，并清理磁盘明文
                 if KeychainStore.write(diskKey) {
+                    KeychainStore.markSynced(diskKey)
                     decoded.save()
                 }
             } else if let kcKey = KeychainStore.read() {
                 decoded.openaiAPIKey = kcKey
+                KeychainStore.markSynced(kcKey)
+            } else {
+                KeychainStore.markSynced("")
             }
             return decoded
         }
@@ -274,7 +304,7 @@ struct QuickBarConfig: Codable {
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var diskCopy = self
         let trimmedKey = openaiAPIKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        if KeychainStore.write(trimmedKey) {
+        if KeychainStore.syncIfChanged(trimmedKey) {
             diskCopy.openaiAPIKey = ""
         }
         let encoder = JSONEncoder()

@@ -445,7 +445,9 @@ final class QuickBarAppDelegate: NSObject, NSApplicationDelegate {
         )
 
         let callbacks = EngineCallbacks(
-            onStart: { _ in },
+            onStart: { [weak self] label in
+                self?.panelController.updateStatusLabel("\(label)…")
+            },
             onDelta: { [weak self] chunk in
                 self?.panelController.appendDelta(chunk)
             },

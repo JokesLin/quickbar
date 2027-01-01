@@ -31,6 +31,70 @@ def choose_target(text):
     return 'zh-Hans'
 
 
+BING_MAX_CHUNK_CHARS = 900
+
+
+def split_chunks(text, max_chars=BING_MAX_CHUNK_CHARS):
+    """Split long text into <= max_chars chunks along paragraph / sentence boundaries."""
+    if len(text) <= max_chars:
+        return [text]
+    chunks = []
+    current = ''
+
+    def flush():
+        nonlocal current
+        if current:
+            chunks.append(current)
+            current = ''
+
+    for para in text.split('\n'):
+        piece = (para + '\n') if para else '\n'
+        if len(current) + len(piece) <= max_chars:
+            current += piece
+            continue
+        flush()
+        if len(piece) <= max_chars:
+            current = piece
+            continue
+        # Split long single paragraph on sentence boundaries
+        parts = re.split(r'(?<=[。！？.!?;；])\s*', piece)
+        for seg in parts:
+            if not seg:
+                continue
+            if len(current) + len(seg) <= max_chars:
+                current += seg
+            elif len(seg) <= max_chars:
+                flush()
+                current = seg
+            else:
+                flush()
+                for idx in range(0, len(seg), max_chars):
+                    chunks.append(seg[idx:idx + max_chars])
+    flush()
+    if chunks and not text.endswith('\n') and chunks[-1].endswith('\n'):
+        chunks[-1] = chunks[-1][:-1]
+    return [c for c in chunks if c]
+
+
+def _write_cache_file(tok_info):
+    try:
+        fd = os.open(CACHE_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            json.dump(tok_info, f)
+    except Exception:
+        pass
+
+
+def parse_bing_token(html):
+    m = re.search(r'\[(\d{10,})\s*,\s*"([A-Za-z0-9_-]{16,})"\s*,\s*3600000\]', html)
+    ig_m = re.search(r'IG:"([^"]+)"', html)
+    if not m or not ig_m:
+        raise RuntimeError('必应翻译页面结构变化或触发风控，无法解析令牌')
+    iid_m = re.search(r'IID:"([^"]+)"', html) or re.search(r'data-iid="([^"]+)"', html)
+    iid = iid_m.group(1) if iid_m else 'translator.5023'
+    return {'key': m.group(1), 'token': m.group(2), 'ig': ig_m.group(1), 'iid': iid, 'ts': time.time()}
+
+
 def bing_translate_once(text, to_lang):
     cj = http.cookiejar.CookieJar()
     opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(cj))
@@ -39,17 +103,17 @@ def bing_translate_once(text, to_lang):
     cached = None
     try:
         if os.path.exists(CACHE_FILE):
-            with open(CACHE_FILE, 'r') as f:
+            with open(CACHE_FILE, 'r', encoding='utf-8') as f:
                 c = json.load(f)
             if time.time() - c.get('ts', 0) < 2400:
                 cached = c
     except Exception:
         cached = None
 
-    def post_translate(tok_info):
+    def post_chunk(tok_info, chunk_text):
         data = urllib.parse.urlencode({
             'fromLang': 'auto-detect',
-            'text': text,
+            'text': chunk_text,
             'to': to_lang,
             'token': tok_info['token'],
             'key': tok_info['key'],
@@ -62,7 +126,20 @@ def bing_translate_once(text, to_lang):
         })
         with opener.open(req, timeout=10) as r:
             j = json.loads(r.read().decode('utf-8'))
+        if not isinstance(j, list) or not j or 'translations' not in j[0]:
+            raise RuntimeError('必应返回异常响应')
         return j[0]['translations'][0]['text'], j[0].get('detectedLanguage', {}).get('language', '')
+
+    def post_translate(tok_info):
+        chunks = split_chunks(text)
+        outputs = []
+        detected = ''
+        for ch in chunks:
+            t_out, lang = post_chunk(tok_info, ch)
+            outputs.append(t_out)
+            if not detected and lang:
+                detected = lang
+        return ''.join(outputs), detected
 
     if cached:
         try:
@@ -71,16 +148,8 @@ def bing_translate_once(text, to_lang):
             pass
 
     html = opener.open('https://cn.bing.com/translator', timeout=10).read().decode('utf-8', errors='ignore')
-    m = re.search(r'\[(\d{10,})\s*,\s*"([A-Za-z0-9_-]{16,})"\s*,\s*3600000\]', html)
-    ig = re.search(r'IG:"([^"]+)"', html).group(1)
-    iid_m = re.search(r'IID:"([^"]+)"', html) or re.search(r'data-iid="([^"]+)"', html)
-    iid = iid_m.group(1) if iid_m else 'translator.5023'
-    tok_info = {'key': m.group(1), 'token': m.group(2), 'ig': ig, 'iid': iid, 'ts': time.time()}
-    try:
-        with open(CACHE_FILE, 'w') as f:
-            json.dump(tok_info, f)
-    except Exception:
-        pass
+    tok_info = parse_bing_token(html)
+    _write_cache_file(tok_info)
     return post_translate(tok_info)
 
 

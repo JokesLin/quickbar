@@ -1009,12 +1009,22 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTableViewDat
     }
 
     @objc private func handleResetDefaults() {
+        let alert = NSAlert()
+        alert.messageText = "恢复默认设置？"
+        alert.informativeText = "将重置外观、提示词与引擎选项；系统钥匙串中已保存的 API Key 将默认保留。"
+        alert.alertStyle = .informational
+        alert.addButton(withTitle: "恢复默认")
+        alert.addButton(withTitle: "取消")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        let preservedKey = config.openaiAPIKey
         config = QuickBarConfig.defaultConfig
+        config.openaiAPIKey = preservedKey
         config.save()
         AppearanceManager.apply(config.appearance)
         syncUI()
         onConfigChanged?(config)
-        footerStatusLabel.stringValue = "已恢复默认设置"
+        footerStatusLabel.stringValue = "已恢复默认设置（已保留 API Key）"
     }
 
     @objc private func handleQuit() {
